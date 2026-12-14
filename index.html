@@ -1207,6 +1207,39 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   }
   .daypin.is-mini .daypin-dot { width: 6px; height: 6px; box-shadow: 0 0 0 2px rgba(208, 138, 28, .18); }
   .daypin-x { font-size: 13px; opacity: .75; }
+  /* Inside a card rather than above a column: its own margin, smaller type,
+     and no shadow of its own to fight the blueprint it sits in. */
+  .daypin.is-form { margin: 0 0 13px; padding: 8px 14px; font-size: 12.5px; }
+  .daypin.is-form .daypin-dot {
+    width: 7px; height: 7px; box-shadow: 0 0 0 2.5px rgba(208, 138, 28, .18);
+  }
+
+  /* ── the unlogged stretches under the timeline ──
+
+     One chip per gap, in clock order, each one a door into the form with the
+     times already in it. They wrap rather than scroll: a day with six holes
+     in it has six chips and all six are worth seeing at once — the point of
+     the row is how much of the day is missing, which a scroller hides. */
+  .gapfills { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--color-divider); }
+  .gapfills-head {
+    font-size: 11px; letter-spacing: .04em; color: var(--color-neutral-600);
+    margin-bottom: 9px; font-variant-numeric: tabular-nums;
+  }
+  .gapfills-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .gapfill {
+    display: inline-flex; align-items: baseline; gap: 8px; cursor: pointer; font: inherit;
+    padding: 7px 11px; border-radius: 10px; text-align: left;
+    color: var(--color-accent-900); background: var(--color-bg);
+    border: 1px dashed color-mix(in srgb, var(--color-accent) 36%, transparent);
+  }
+  .gapfill:hover {
+    border-style: solid; border-color: var(--color-accent);
+    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
+  }
+  .gapfill:focus-visible { outline: 2px solid var(--color-accent-700); outline-offset: 2px; }
+  .gapfill-when { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .gapfill-dur { font-size: 11.5px; color: var(--color-neutral-600); font-variant-numeric: tabular-nums; }
+  .gapfill-plus { font-size: 14px; color: var(--color-accent-700); line-height: 1; }
 
   /* ── the two planners, one shell ──
 
@@ -2876,6 +2909,51 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .zi .btn { width: 100%; min-height: 48px; border-radius: 999px; justify-content: center; margin-top: 4px; }
   .zi-acts { display: flex; gap: 9px; width: 100%; margin-top: 4px; }
   .zi-acts .btn { flex: 1 1 0; margin-top: 0; }
+
+  /* ── which way to log ──
+
+     Two rows rather than two buttons side by side. They are not a choice
+     between yes and no, they are two different jobs, and each needs room to
+     say what it is before a thumb picks one — the second line is the whole
+     difference between them. Full width and 64px tall because this is the
+     first thing the + does and it is pressed one-handed.
+
+     The voice row wears the brand gradient and the manual row is paper. That
+     is a recommendation, not a ranking: the microphone is the faster way in
+     when the room allows it, and the one most people have never tried. */
+  .m-logpick-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .m-logpick-head {
+    font-family: var(--font-heading); font-size: 21px; line-height: 1.1; color: #16131f;
+  }
+  .m-logpick-lead { margin: -6px 0 4px; font-size: 13.5px; line-height: 1.5; color: #756f88; }
+  .m-logpick {
+    display: flex; align-items: center; gap: 13px; width: 100%; min-height: 64px;
+    padding: 13px 15px; border-radius: 18px; cursor: pointer; text-align: left;
+    font: inherit; color: #16131f; background: #fff;
+    border: 1px solid rgba(36, 31, 48, .1); box-shadow: 0 2px 8px rgba(47, 28, 102, .07);
+  }
+  .m-logpick.is-primary {
+    color: #fff; border-color: transparent;
+    background: linear-gradient(135deg, #7856f5, #4f46e5);
+    box-shadow: 0 10px 24px rgba(79, 70, 229, .32);
+  }
+  .m-logpick-ico {
+    flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--color-accent) 12%, transparent); color: var(--color-accent-700);
+  }
+  .m-logpick.is-primary .m-logpick-ico { background: rgba(255, 255, 255, .2); color: #fff; }
+  .m-logpick-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .m-logpick-text strong { font-family: var(--font-heading); font-weight: 700; font-size: 16px; line-height: 1.15; }
+  .m-logpick-text span { font-size: 12.5px; line-height: 1.35; color: #756f88; }
+  .m-logpick.is-primary .m-logpick-text span { color: rgba(255, 255, 255, .84); }
+  .m-logpick-go { flex: none; font-size: 19px; opacity: .55; }
+  /* A way out that is not either answer. Tapping past the sheet does the same
+     thing, but a sheet this tall covers most of the screen and there is not
+     much "past" left to tap. */
+  .m-logpick-cancel {
+    margin-top: 2px; min-height: 44px; border: 0; background: transparent; cursor: pointer;
+    font: inherit; font-size: 14px; font-weight: 600; color: #756f88;
+  }
 
   .chat-empty { margin: auto 0; text-align: center; }
   .chat-empty p { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--color-neutral-700); }

@@ -23,9 +23,25 @@ const PURPOSES = ['Shopping', 'Projects', 'Movies', 'Petrol', 'Groceries', 'Eat 
    written inside seedState, because the same list is what stockVocab reads to
    decide which entries are the app's own. */
 const SEED_CATEGORIES = [
-  'Chores', 'Workout/Exercise', 'Potato Couching', 'Family Time', 'Focus Work',
+  'Chores', 'Errands', 'Workout/Exercise', 'Potato Couching', 'Family Time', 'Focus Work',
   'Eat / Drink', 'Sleep', 'Prayers and Reflections', 'Meetings', 'Cooking'
 ];
+/* Names added to the seed after accounts already existed.
+
+   A new account is given the whole of SEED_CATEGORIES and needs nothing here.
+   An account made before a name joined that list holds the rest and not that
+   one — and because seeded names are locked (see stockVocab) it cannot even
+   write its own copy under the same spelling. Without this the split would
+   reach new accounts only.
+
+   Each is conditioned on a name the account must already hold, so it only
+   lands where the list it belongs to is: `Errands` is the half that came off
+   `Chores`, and an account set up on the phone's six — Work, Health, Food,
+   Family, Learning, Rest — never had `Chores` and is left alone.
+
+   Idempotent by construction: afterwards the name is there, so the check that
+   adds it fails. */
+const ADDED_CATEGORIES = [{ name: 'Errands', after: 'Chores' }];
 /* What it used to be called. Kept so an account that still holds the old name
    is renamed rather than left behind, and so the old one goes on counting as
    one of Zimpan's own while it is on its way out. */
@@ -343,10 +359,25 @@ const FOLLOW_UPS = [
   {
     key: 'shopping-food',
     // Buying food rather than eating it, so the question is worded differently.
-    re: /grocer|palengke|supermarket|\bmarket\b|pantry|errand/,
+    re: /grocer|palengke|supermarket|\bmarket\b|pantry/,
     title: 'What food did you buy?',
     hint: 'Optional — handy when you look back at where the food budget went.',
     placeholder: 'e.g. rice, chicken, vegetables, milk'
+  },
+  {
+    /* Money moved, papers filed, a bill paid at the counter. None of it is
+       shopping and none of it is a meal, and the two rules either side of it
+       would otherwise divide it between them: "errand" used to sit in the
+       grocery pattern above, so a trip to the bank was asked what food it
+       bought. Silent, because what it says is what the row is not.
+
+       Underneath the grocery rule rather than above it, so an errand that
+       really was the groceries — "Errands · palengke run" — is still asked.
+       Everything else filed under Errands falls through to here and is left
+       in peace. */
+    key: 'errand',
+    re: /\berrands?\b|\bbank\b|\batm\b|withdraw|deposit|remittance|padala|\bbayad\b|pay(?:ing)? (?:the )?bills?|post ?office|courier|notar/,
+    silent: true
   },
   {
     /* Time at the stove, not a meal. Tested before the eating patterns because
@@ -2160,7 +2191,9 @@ async function afterSignIn(user) {
   /* After the pull rather than before it, so the rename is applied to the
      merged vocabulary instead of to whatever this device woke up holding -
      otherwise the server hands the old name straight back. */
-  if (migrateCategoryNames()) render();
+  const renamed = migrateCategoryNames();
+  const seeded = addSeededCategories();
+  if (renamed || seeded) render();
   /* After the sync, so the summary is written from the log this device has just
      finished pulling rather than the one it woke up with. */
   warmDeckSummary();
@@ -11289,6 +11322,7 @@ function addEntryCard(v) {
           <h4 style="margin: 0;">Add an entry by hand</h4>
           <span style="font-size: 12px; color: var(--color-neutral-600);">Date and time are filled in from where you are — change anything you like.</span>
         </div>
+        ${formDatePin('form-date-today', state.form.date)}
         <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
           <div class="field" style="flex: 1 1 150px; min-width: 140px;"><label>Date</label><input class="input date-in" type="date" data-k="form-date" data-sync="form.date" value="${esc(state.form.date)}"></div>
           <div class="field" style="flex: 3 1 220px; min-width: 180px;"><label>Activity</label><input class="input" data-k="form-activity" data-sync="form.activity" placeholder="e.g. Wash car" value="${esc(state.form.activity)}"${state.formError.entry ? ' aria-invalid="true"' : ''}></div>
@@ -11334,6 +11368,31 @@ function backToToday() {
     <span class="daypin-said">You are currently viewing <b>${esc(when)}</b>,
       <u>click here to reset to Today</u></span>
   </button>`;
+}
+
+/* The same sentence over a form, because a form carries a date of its own and
+   the two do not have to agree.
+
+   The banner above is about the day the page is reading. This is about the
+   day the next row will land on, which is whatever is in the Date field — and
+   that field is one of six on a single line, filled in once and then scrolled
+   past. A row typed into a form still sitting on last Tuesday went to last
+   Tuesday and nothing on the card said so until it turned up in the wrong
+   day's log.
+
+   It resets the field and not the page. Two buttons that look identical and
+   move different things would be worse than neither, so this one says what it
+   is about: the entry, not the view. */
+function formDatePin(act, value) {
+  if (!value || value === todayIso) return '';
+  const when = new Date(value + 'T00:00:00')
+    .toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  return `
+        <button class="daypin is-form no-print" data-act="${esc(act)}">
+          <span class="daypin-dot" aria-hidden="true"></span>
+          <span class="daypin-said">You are logging this on <b>${esc(when)}</b>,
+            <u>click here to reset to Today</u></span>
+        </button>`;
 }
 
 /* The same thing on the phone's own layout, shrunk to what fits beside the
@@ -11451,7 +11510,34 @@ function timeTableCard(v) {
       </div>`;
 }
 
+/* ── the gaps, as something you can do about them ──
+
+   The bar below has always drawn them and the Untracked tile beside it has
+   always counted them, and between the two there was no way to fill one in:
+   the only route was to read the clock off the bar by eye and type the two
+   times into the form. The phone's day review has had a button on every gap
+   since it was built. This is the same button on the same arithmetic — mGaps
+   walks the same cursor from 6am to bedtime — so the two screens name the
+   same stretches rather than each inventing their own.
+
+   Only on a day that has something on it. An empty day is one gap the width
+   of the whole day, which is not a stretch somebody forgot about, it is a day
+   they have not begun; the card under it already says so in better words. */
+function untrackedGaps(dateIso) {
+  if (!state.entries.some((e) => e.date === dateIso)) return [];
+  const list = mGaps(dateIso);
+  if (dateIso !== todayIso) return list;
+  /* Today stops at now. The rest of this afternoon is not time anybody failed
+     to account for, and a button offering to fill it in would be offering to
+     log something that has not happened. */
+  const now = new Date();
+  const mins = now.getHours() * 60 + now.getMinutes();
+  return list.map((g) => ({ a: g.a, b: Math.min(g.b, mins) })).filter((g) => g.b - g.a >= 30);
+}
+
 function timelineCard(v) {
+  const gaps = untrackedGaps(state.selectedDate);
+  const gapTotal = gaps.reduce((a, g) => a + (g.b - g.a), 0);
   return `
       <div class="blueprint card-w-head">
         ${cardHead('Your day, end to end', '6 AM to 10 PM · gaps are time you didn\'t log')}
@@ -11466,6 +11552,19 @@ function timelineCard(v) {
         <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--color-neutral-600); margin-top: 6px; font-variant-numeric: tabular-nums;">
           <span>6 AM</span><span>10 AM</span><span>2 PM</span><span>6 PM</span><span>10 PM</span>
         </div>
+        ${gaps.length ? `
+        <div class="gapfills">
+          <div class="gapfills-head">${gaps.length} unlogged ${gaps.length === 1 ? 'stretch' : 'stretches'} · ${esc(durShort(gapTotal))} in all</div>
+          <div class="gapfills-row">
+            ${gaps.map((g) => `
+            <button class="gapfill" data-act="gap-fill" data-a="${g.a}" data-b="${g.b}"
+              title="Log something for ${esc(clock12(g.a))} to ${esc(clock12(g.b))}">
+              <span class="gapfill-when">${esc(clock12(g.a))} – ${esc(clock12(g.b))}</span>
+              <span class="gapfill-dur">${esc(durShort(g.b - g.a))}</span>
+              <span class="gapfill-plus" aria-hidden="true">+</span>
+            </button>`).join('')}
+          </div>
+        </div>` : ''}
         </div>
       </div>`;
 }
@@ -11574,6 +11673,7 @@ function moneyDesktop(v) {
             </select>
           </label>
         </div>
+        ${formDatePin('mform-date-today', state.mForm.date)}
         <div style="display: flex; flex-wrap: wrap; gap: 10px; align-items: end;">
           <div class="field" style="flex: 1 1 150px; min-width: 140px;"><label>Date</label><input class="input date-in" type="date" data-k="m-date" data-sync="mForm.date" value="${esc(state.mForm.date)}"></div>
           <div class="field" style="flex: 3 1 220px; min-width: 180px;"><label>Activity</label><input class="input" data-k="m-activity" data-sync="mForm.activity" placeholder="e.g. Grocery run" value="${esc(state.mForm.activity)}"${state.formError.money ? ' aria-invalid="true"' : ''}></div>
@@ -14580,6 +14680,16 @@ function clearFocus() { state.focus = null; state.focusOpen = false; }
 const ACTIONS = {
   // Categories and purposes are separate vocabularies, so a focus never carries
   // across the two trackers.
+  /* Only the field. The page stays where it was parked — somebody reading
+     Tuesday and logging today is doing exactly that on purpose. */
+  'form-date-today': () => {
+    state.form = Object.assign({}, state.form, { date: todayIso });
+    render();
+  },
+  'mform-date-today': () => {
+    state.mForm = Object.assign({}, state.mForm, { date: todayIso });
+    render();
+  },
   'app-time': () => { state.app = 'time'; state.logFilter = ''; clearFocus(); render(); },
   'app-money': () => {
     // There is no money tracker in a team account, so there is nothing to
@@ -15408,6 +15518,29 @@ const ACTIONS = {
      pressed on the form itself it must not move the page under you. */
   'entry-mode-timer': (el) => { state.entryMode = 'timer'; save(); render(); if (el.dataset.jump) scrollToAnchor(el.dataset.jump); },
   'entry-mode-manual': (el) => { state.entryMode = 'manual'; save(); render(); if (el.dataset.jump) scrollToAnchor(el.dataset.jump); },
+  /* A gap under the timeline, handed to the form.
+
+     It writes no row. What is missing from an unlogged stretch is the name of
+     the thing that happened in it, and that is the one part of the entry the
+     app cannot supply — a row called "Untracked" would close the gap and
+     answer nothing. So the day and the two clock times arrive filled in, the
+     caret lands in the field that is empty, and Add is one press away.
+
+     The manual card is opened first because the gap may well have been read
+     off the page with the timer showing, and scrollToAnchor brings it up from
+     wherever the timeline is — it sits at the bottom of the second column. */
+  'gap-fill': (el) => {
+    const a = Number(el.dataset.a), b = Number(el.dataset.b);
+    state.entryMode = 'manual';
+    state.form = Object.assign({}, state.form, {
+      date: state.selectedDate, activity: '', from: hm(a), to: hm(b)
+    });
+    state.formError.entry = '';
+    state.focusField = 'form-activity';
+    save(); render();
+    scrollToAnchor('entry');
+  },
+
   // The form opens directly beneath the link, so neither entry mode is disturbed.
   'open-new-cat': () => { state.newCatOpen = !state.newCatOpen; state.newCatName = ''; render(); },
 
@@ -15503,11 +15636,22 @@ const ACTIONS = {
     save(); render(); syncNow();
   },
 
+  /* The link sits between the two entry modes and belongs to whichever one is
+     on screen. It used to hand the new name to the manual form and to nothing
+     else, so a category made while Track Real Time was showing went into the
+     list and nowhere you could see: the timer carried on holding whatever it
+     already held, and the next hour was filed under that — along with the
+     follow-up question that other name attracts.
+
+     Both are set rather than whichever is showing, so switching modes
+     afterwards finds it either way, and neither can be left pointing at a
+     category somebody has plainly finished with. */
   'create-cat': () => {
     const n = state.newCatName.trim(); if (!n) return;
     addCategoryIfNeeded(n);
     state.newCatOpen = false; state.newCatName = '';
     state.form = Object.assign({}, state.form, { category: n });
+    state.timerCategory = n;
     save(); queueSync(0); render();
   },
   'cancel-cat': () => { state.newCatOpen = false; state.newCatName = ''; render(); },
@@ -16958,7 +17102,9 @@ state.m = {
   /* Which calorie dial has its breakdown open: 'burn', 'food', or nothing. */
   calOpen: null,
   /* The typed times, while that dialog is open: { from, to } as "HH:MM". */
-  timeEdit: null
+  timeEdit: null,
+  /* Whether the + is asking which way to log. See mLogPickSheet(). */
+  logPick: false
 };
 
 /* Which screen the phone opens on. Signed out is the sign-in screen; signed in
@@ -17009,6 +17155,38 @@ function migrateCategoryNames() {
   });
   if (moved) { save(); queueSync(0); }
   return moved;
+}
+
+/* ── a name this app added later ──
+
+   The rename above puts right a name that changed. This puts right a list
+   that grew: `Chores` was carrying the laundry and the trip to the bank both,
+   so `Errands` was split off it — and an account that already existed would
+   never have seen it, because the seeded names are locked and nobody can
+   write their own.
+
+   Nothing is moved. Which of somebody's existing Chores were really errands
+   is a judgement about their week, not a string match, and re-filing a month
+   of rows on a guess is the kind of help nobody asks for twice. The name is
+   put on the list and the next one goes where they put it.
+
+   Runs after the pull, like the rename, so a device that was offline when
+   another one added it does not add a second. */
+function addSeededCategories() {
+  // There the vocabulary is the team's projects, made where the team can see
+  // them. See pickCategories().
+  if (workMode()) return false;
+  let added = false;
+  ADDED_CATEGORIES.forEach(({ name, after }) => {
+    if (state.categories.some((c) => c.name === name)) return;
+    if (!state.categories.some((c) => c.name === after)) return;
+    // Through the same door a category made by hand goes through, so it is
+    // stamped, queued and coloured exactly like one.
+    addCategoryIfNeeded(name);
+    added = true;
+  });
+  if (added) { save(); queueSync(0); }
+  return added;
 }
 
 function mBoot() {
@@ -19885,6 +20063,44 @@ function installDialog() {
   });
 }
 
+/* ── which way to log ──
+
+   The + used to open the microphone on the tap, because the agent was both
+   the better way in and the only one the button offered. It is still the
+   better one and it is no longer the only one, so the tap now asks instead of
+   deciding: "log something" is a request with two answers, and a phone held
+   in a meeting should not have to be talked out of listening.
+
+   Asked every time rather than remembered. Which way suits is a fact about
+   the room, not about the person — the same thumb wants the microphone on a
+   walk home and the form in a waiting room — so a remembered answer would be
+   wrong about half the time and would need its own setting to put right.
+
+   Only where there is a choice to make. With no agent configured, no account,
+   or on a desktop, voiceReady() is false and the + goes straight to the form
+   exactly as it always has; a sheet offering one button is a tap charged for
+   nothing. */
+function mLogPickSheet() {
+  if (!state.m.logPick) return '';
+  const row = (act, ico, title, sub, primary) => `
+    <button data-act="${esc(act)}" class="m-logpick${primary ? ' is-primary' : ''}">
+      <span class="m-logpick-ico">${nodeIcon(ico, 22)}</span>
+      <span class="m-logpick-text">
+        <strong>${esc(title)}</strong>
+        <span>${esc(sub)}</span>
+      </span>
+      <span class="m-logpick-go" aria-hidden="true">›</span>
+    </button>`;
+  return mSheet(`
+  <div class="m-logpick-wrap">
+    <strong class="m-logpick-head">Log something</strong>
+    <p class="m-logpick-lead">Say it out loud, or fill it in yourself.</p>
+    ${row('m-log-voice', 'mic', 'Log with voice', 'Talk it through — Zimpan writes the row', true)}
+    ${row('m-log-manual', 'pencil', 'Log manually', 'The form: what, how long, which day', false)}
+    <button class="m-logpick-cancel" data-act="m-log-pick-close">Cancel</button>
+  </div>`, '22px 20px 24px', 'm-log-pick-close');
+}
+
 function installSheet() {
   if (!state.installAsk) return '';
   const ios = !state.installPrompt && zIsIos();
@@ -20504,6 +20720,7 @@ function mobileApp() {
   ${refineAskDialog()}
   ${mVoiceSheet()}
   ${installSheet()}
+  ${mLogPickSheet()}
   ${pushOfferSheet()}
   ${mChatSheet()}
   ${chatConsentDialog()}
@@ -21075,7 +21292,17 @@ const M_ACTIONS = {
      somebody signed out. The form is never further away than the link inside
      the sheet, and every way this can fail lands on it. */
   'm-flow-open': () => {
-    if (voiceReady()) { voiceOpen(); return; }
+    if (voiceReady()) { mSet({ logPick: true }); return; }
+    mResetDraft();
+    mSet({ screen: 'flow', day: mDraftDayFromRange() });
+  },
+  'm-log-pick-close': () => mSet({ logPick: false }),
+  /* The sheet goes before the microphone opens rather than after. voiceOpen
+     renders on its way through, and a sheet still flagged open at that moment
+     paints over the panel that is starting up. */
+  'm-log-voice': () => { state.m.logPick = false; voiceOpen(); },
+  'm-log-manual': () => {
+    state.m.logPick = false;
     mResetDraft();
     mSet({ screen: 'flow', day: mDraftDayFromRange() });
   },
