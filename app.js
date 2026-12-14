@@ -5428,8 +5428,9 @@ function pwOpener(what) {
 
 function plSection(o) {
   return `
-  <section class="pl-sec">
+  <section class="pl-sec${o.tone ? ' is-kind' : ''}"${o.tone ? ` style="--kind:${esc(o.tone.tone)};--kindtint:${esc(o.tone.tint)};"` : ''}>
     <div class="pl-sec-head">
+      ${o.tone ? '<i class="pl-sec-dot" aria-hidden="true"></i>' : ''}
       <h3 class="pl-sec-name">${esc(o.name)}</h3>
       ${o.count ? `<span class="pl-sec-n">${o.count}</span>` : ''}
     </div>
@@ -5720,6 +5721,25 @@ const PLAN_KINDS = [
     add: 'New note',
     empty: 'Nothing written down. A note is money you are thinking about rather than money with a date on it.' }
 ];
+/* A colour per kind, so the pad can be read at a glance instead of line by
+   line. Status already had colours and still has them — they live on the chip
+   at the foot of a card, where a word is there to say what the colour means.
+   The kind is what the stripe, the dot and the section heading now carry,
+   because on a calendar of mixed lines "that one is a loan" is the question,
+   and on a card the kind never changes while the status does.
+
+   Red for a loan is the one that could be misread as an error, so the
+   progress bar inverts it: red while there is a debt, green the moment there
+   is not. A note keeps the pad's own grey — it is the kind that is not yet
+   anything in particular. */
+const PLAN_TONES = {
+  due: { tone: '#0e7a5c', tint: '#e3f5ed' },
+  sub: { tone: '#6939cf', tint: '#f0eafd' },
+  loan: { tone: '#b3261e', tint: '#fdeceb' },
+  note: { tone: '#6b6580', tint: '#efedf5' }
+};
+const planTone = (k) => PLAN_TONES[k] || PLAN_TONES.due;
+
 const planKindOf = (k) => PLAN_KINDS.find((o) => o.key === k) || PLAN_KINDS[1];
 /* A line carrying no kind is a due — the answer the server's column default
    gives the rows written before the planner existed, and the answer an older
@@ -6197,7 +6217,7 @@ function planLine(row) {
   const near = row.due && planOwed(row) ? dayNear(row.due) : null;
   const noun = planKindOf(kind).one;
   return `
-  <div class="pl-card${dormant ? ' is-off' : ''}" style="--tone:${st.tone};--tint:${st.tint};">
+  <div class="pl-card${dormant ? ' is-off' : ''}" style="--tone:${st.tone};--tint:${st.tint};--kind:${planTone(kind).tone};--kindtint:${planTone(kind).tint};">
     ${plHead(row.id, 'plan', row.text,
     kind === 'sub' ? 'What are you subscribed to?'
       : kind === 'loan' ? 'What is the loan for?'
@@ -6518,7 +6538,9 @@ function plMarks(side, ym) {
     const dir = planDir(r);
     const cents = mCents(r.amount);
     const mark = (date) => out.push({
-      date, id: r.id, tone: st.tone, tint: st.tint,
+      /* The kind, not the status: four dots in four greens said how far
+         along four lines were and nothing about what any of them was. */
+      date, id: r.id, tone: planTone(kind).tone, tint: planTone(kind).tint,
       title: String(r.text || '').trim() || planKindOf(kind).one,
       // The amount if there is one, and what state it is in if there is not.
       sub: cents ? `${dir === 'in' ? '+' : '−'}${amount(money2(r.amount))}`
@@ -6965,7 +6987,7 @@ function planAlertDialog() {
     const near = dayNear(planAlertDate(r));
     const value = mCents(r.amount);
     return `
-        <div class="pl-alert">
+        <div class="pl-alert" style="--kind:${planTone(planKind(r)).tone};--kindtint:${planTone(planKind(r)).tint};">
           <div class="pl-alert-what">
             <strong>${esc(String(r.text || '').trim() || planKindOf(planKind(r)).one)}</strong>
             <span>${esc(planKindOf(planKind(r)).one)}${r.purpose ? ` · ${esc(r.purpose)}` : ''}</span>
@@ -7008,6 +7030,7 @@ function planBody() {
     const rows = plKeep('plan', planRows(k.key));
     return plSection({
       name: k.name,
+      tone: planTone(k.key),
       count: rows.length,
       blurb: k.blurb,
       addAct: 'plan-add',
@@ -7179,7 +7202,9 @@ function pwStepKind() {
   <div class="pw-group">
     <h4 class="pw-group-name">${esc(g.name)}</h4>
     ${g.rows.map((o) => `
-    <button type="button" class="pw-opt${p.kind === o.key ? ' is-on' : ''}" data-act="pw-kind" data-kind="${esc(o.key)}">
+    <button type="button" class="pw-opt${o.side === 'plan' ? ' is-kind' : ''}${p.kind === o.key ? ' is-on' : ''}"
+      data-act="pw-kind" data-kind="${esc(o.key)}"${o.side === 'plan'
+    ? ` style="--kind:${planTone(o.key).tone};--kindtint:${planTone(o.key).tint};"` : ''}>
       <span class="pw-opt-text"><strong>${esc(o.name)}</strong><span>${esc(o.sub)}</span></span>
       <span class="pw-opt-go" aria-hidden="true">›</span>
     </button>`).join('')}
