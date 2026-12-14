@@ -21182,8 +21182,8 @@ function mLogPickSheet() {
     <strong class="m-logpick-head">Log something</strong>
     <p class="m-logpick-lead">Say it out loud, or fill it in yourself.</p>
     <div class="m-logpick-row">
-      ${tile('m-log-manual', 'pencil', 'Log manually', 'Type in what and when', false)}
-      ${tile('m-log-voice', 'mic', 'Log with voice', 'Say it, Zimpan writes it', true)}
+      ${tile('m-log-manual', 'pencil', 'Log manually', 'Type in what and when', true)}
+      ${tile('m-log-voice', 'mic', 'Log with voice', 'Say it, Zimpan writes it', false)}
     </div>
     <button class="m-logpick-cancel" data-act="m-log-pick-close">Cancel</button>
   </div>`, '22px 20px 24px', 'm-log-pick-close');
