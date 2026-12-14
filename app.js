@@ -584,7 +584,7 @@ function save() {
       displayName: state.displayName, nameUpdatedAt: state.nameUpdatedAt,
       tracks: state.tracks, tracksUpdatedAt: state.tracksUpdatedAt,
       timerUpdatedAt: state.timerUpdatedAt,
-      setupDone: state.setupDone, mClassic: state.mClassic,
+      setupDone: state.setupDone, guideDone: state.guideDone, mClassic: state.mClassic,
       deductAlways: state.deductAlways,
       refineAlways: state.refineAlways,
       entryMode: state.entryMode,
@@ -1003,6 +1003,11 @@ const state = {
   /* Whether first-run setup has been through. An account that already has rows
      has plainly been set up, whatever this device remembers. */
   setupDone: stored.setupDone === true,
+  /* Whether the five-card guide has been through. Local like setupDone, and
+     cleared with it when the account changes. */
+  guideDone: stored.guideDone === true,
+  // Which card of the guide is up, or 0 for closed.
+  guideStep: 0,
   // Whether the phone was sent back to the full desktop layout by hand.
   mClassic: stored.mClassic === true,
   // 'timer' or 'manual' — only one entry card is on screen at a time.
@@ -2126,6 +2131,7 @@ function resetLocal() {
 
   // Asked again, because this is somebody else.
   state.setupDone = false;
+  state.guideDone = false; state.guideStep = 0;
   state.planSeen = {};
   state.recapAsk = false;
   state.noteSkipped = {};
@@ -2203,6 +2209,10 @@ async function afterSignIn(user) {
   // Same reasoning: yesterday is only worth offering once this device has
   // pulled what the other one logged.
   maybeAskRecap();
+  /* After the pull, like the recap: whether this account has anything in it is
+     a question only the sync can answer, and the guide is for the account that
+     has nothing. */
+  maybeOpenGuide();
   /* Again here, because the read on boot runs before there is an account and a
      subscription can only be re-reported against one. This is what carries a
      device's clock to the server after a flight. */
@@ -7457,6 +7467,7 @@ function appbarMenu() {
         ${menuRow({ act: 'export-open', icon: 'history', label: 'Export as CSV' })}
         ${menuRow({ act: 'go-blogs', icon: 'article', label: 'Blog' })}
         ${menuRow({ act: 'legal-faq', icon: 'question', label: 'FAQs' })}
+        ${menuRow({ act: 'guide-open', icon: 'question', label: 'How Zimpan works' })}
         ${menuRow({ act: 'help-open', icon: 'support', label: 'Help' })}
         ${workMode() ? '' : menuRow({ href: DONATE_URL, icon: 'heart', label: 'Donate', blank: true, donate: true })}
       </div>
@@ -7696,6 +7707,149 @@ function closeAccountDialog() {
       <button class="btn btn-danger" data-act="close-account-go"${c.busy ? ' disabled' : ''}>${
         c.busy ? 'Deleting…' : 'Delete everything'}</button>`
   });
+}
+
+/* ── the guide ──
+
+   Five cards, shown once, on the first run of an account that has nothing in
+   it yet. Not coach marks: a tooltip pinned to a button is a tour of the
+   furniture, and what somebody needs on the first morning is the shape of the
+   thing — two trackers, a way in, a way to file, a way to plan, a way to read
+   it back. Those are the five.
+
+   Every card draws its own scene rather than naming a control, because the
+   control is in a different place on the phone and the guide is the same on
+   both. Skip is on every card and finishing is a press, not a trap, and the
+   menu keeps a way back in for anybody who skipped and wished they had not. */
+
+const GUIDE_STEPS = [
+  {
+    key: 'two',
+    kicker: 'Two trackers',
+    title: 'Your hours and your money, side by side',
+    body: 'Zimpan keeps two logs. The <strong>Activity Tracker</strong> is where the hours go; the <strong>Money Tracker</strong> is where what you spent and earned goes. Switch between them whenever you like — everything else in the app follows the one you are on.'
+  },
+  {
+    key: 'log',
+    kicker: 'Putting something in',
+    title: 'Time it as it happens, or write it down after',
+    body: 'Start the timer and it runs until you stop it, even if you close the app. Or write the line yourself with a start and an end. On the phone the <strong>+</strong> button asks whether you would rather say it out loud or type it.'
+  },
+  {
+    key: 'file',
+    kicker: 'Where it lands',
+    title: 'Every line files itself',
+    body: 'Hours go under a <strong>category</strong>, money under a <strong>purpose</strong>. Log a meal or a workout and you are asked one short question about it — what you ate, what you lifted — so the line can be read back as a meal or a workout later, not just as an hour.'
+  },
+  {
+    key: 'plan',
+    kicker: 'What has not happened yet',
+    title: 'Plan it before you log it',
+    body: 'The two <strong>Planners</strong> hold what is coming: bills, subscriptions, a loan being paid down, and the tasks you mean to get to. Press <strong>Make a plan</strong> and four short steps put it on the right day. Paying one writes it into the ledger for you.'
+  },
+  {
+    key: 'read',
+    kicker: 'Reading it back',
+    title: 'The point of logging is the looking back',
+    body: 'Insights shows where the hours went, what the money did, what you ate, what you lifted, and — just as useful — the stretches of the day you never logged at all. Nothing here is a judgement. It is just what you wrote down, added up.'
+  }
+];
+
+const guideAt = () => Math.max(1, Math.min(GUIDE_STEPS.length, Number(state.guideStep) || 1));
+
+/* Drawn here rather than kept as files: five small scenes at a few hundred
+   bytes each cost less than five requests, and they take the dialog's own tone
+   from currentColor instead of carrying a palette of their own. */
+function guideArt(key) {
+  const f = 'var(--gd-face)', l = 'var(--gd-line)', i = 'var(--gd-ink)';
+  const frame = (inner) => `<svg class="gd-art" viewBox="0 0 320 150" role="img" aria-hidden="true">${inner}</svg>`;
+  if (key === 'two') {
+    return frame(`
+      <rect x="18" y="26" width="130" height="98" rx="14" fill="${f}" stroke="${l}"/>
+      <rect x="172" y="26" width="130" height="98" rx="14" fill="#fff" stroke="${l}"/>
+      <circle cx="83" cy="68" r="22" fill="none" stroke="${i}" stroke-width="7"/>
+      <path d="M83 54v14l9 6" fill="none" stroke="${i}" stroke-width="5" stroke-linecap="round"/>
+      <rect x="55" y="100" width="56" height="7" rx="3.5" fill="${l}"/>
+      <path d="M234 50v38M234 57h11a9.5 9.5 0 010 19h-11M222 63h28M222 76h28" fill="none" stroke="${i}" stroke-width="5" stroke-linecap="round"/>
+      <rect x="209" y="100" width="56" height="7" rx="3.5" fill="${l}"/>`);
+  }
+  if (key === 'log') {
+    return frame(`
+      <rect x="22" y="34" width="166" height="82" rx="13" fill="${f}" stroke="${l}"/>
+      <rect x="42" y="56" width="92" height="12" rx="6" fill="${l}"/>
+      <rect x="42" y="80" width="56" height="9" rx="4.5" fill="${l}" opacity=".6"/>
+      <circle cx="252" cy="75" r="34" fill="${i}"/>
+      <path d="M252 60v30M237 75h30" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+      <path d="M196 75h18" stroke="${l}" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 7"/>`);
+  }
+  if (key === 'file') {
+    return frame(`
+      <rect x="26" y="30" width="268" height="24" rx="12" fill="${f}" stroke="${l}"/>
+      <rect x="26" y="63" width="268" height="24" rx="12" fill="${f}" stroke="${l}"/>
+      <rect x="26" y="96" width="268" height="24" rx="12" fill="${f}" stroke="${l}"/>
+      <circle cx="44" cy="42" r="7" fill="${i}"/>
+      <circle cx="44" cy="75" r="7" fill="${i}" opacity=".62"/>
+      <circle cx="44" cy="109" r="7" fill="${i}" opacity=".34"/>
+      <rect x="60" y="38" width="104" height="8" rx="4" fill="${l}"/>
+      <rect x="60" y="71" width="132" height="8" rx="4" fill="${l}"/>
+      <rect x="60" y="105" width="86" height="8" rx="4" fill="${l}"/>
+      <path d="M262 36l6 6 10-11" fill="none" stroke="${i}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`);
+  }
+  if (key === 'plan') {
+    return frame(`
+      <rect x="62" y="24" width="196" height="102" rx="14" fill="#fff" stroke="${l}"/>
+      <path d="M62 50h196" stroke="${l}"/>
+      <rect x="96" y="14" width="8" height="20" rx="4" fill="${i}"/>
+      <rect x="216" y="14" width="8" height="20" rx="4" fill="${i}"/>
+      ${[0, 1, 2, 3].map((c) => [0, 1].map((r) =>
+    `<rect x="${84 + c * 44}" y="${62 + r * 30}" width="24" height="16" rx="5" fill="${f}"/>`).join('')).join('')}
+      <rect x="172" y="62" width="24" height="16" rx="5" fill="${i}"/>`);
+  }
+  return frame(`
+    <rect x="22" y="22" width="276" height="106" rx="14" fill="${f}" stroke="${l}"/>
+    <rect x="48" y="84" width="26" height="26" rx="5" fill="${i}" opacity=".35"/>
+    <rect x="90" y="64" width="26" height="46" rx="5" fill="${i}" opacity=".55"/>
+    <rect x="132" y="44" width="26" height="66" rx="5" fill="${i}"/>
+    <rect x="174" y="74" width="26" height="36" rx="5" fill="${i}" opacity=".55"/>
+    <rect x="216" y="54" width="26" height="56" rx="5" fill="${i}" opacity=".75"/>
+    <path d="M48 40h74" stroke="${l}" stroke-width="6" stroke-linecap="round"/>`);
+}
+
+function guideDialog() {
+  if (!state.guideStep) return '';
+  const at = guideAt();
+  const total = GUIDE_STEPS.length;
+  const step = GUIDE_STEPS[at - 1];
+  const last = at >= total;
+  return lightbox({
+    icon: 'support',
+    tone: 'var(--color-accent)',
+    kicker: `${step.kicker} · ${at} of ${total}`,
+    title: step.title,
+    body: `
+      <div class="gd">
+        ${guideArt(step.key)}
+        <p class="gd-say">${step.body}</p>
+        <div class="gd-rail" aria-hidden="true">
+          ${GUIDE_STEPS.map((_, n) => `<span class="gd-pip${n < at ? ' is-on' : ''}"></span>`).join('')}
+        </div>
+      </div>`,
+    closeAct: 'guide-skip',
+    actsClass: 'gd-acts',
+    actions: `
+      <button class="btn btn-secondary" data-act="guide-skip">${last ? 'Close' : 'Skip guide'}</button>
+      <button class="btn btn-primary" data-act="guide-next">${last ? 'Start using Zimpan' : 'Next'}</button>`
+  });
+}
+
+/* Offered once, and only to an account with nothing in it. Somebody who has
+   been logging for a month does not need to be told what the app is, and a
+   dialog over their own data on an ordinary morning would read as a fault. */
+function maybeOpenGuide() {
+  if (state.guideDone || state.guideStep) return;
+  if (!state.account || hasLocalData()) return;
+  state.guideStep = 1;
+  render();
 }
 
 function helpDialog() {
@@ -13485,7 +13639,7 @@ function render() {
        the draft in and then renders, so this is the first moment the whole of
        it is there to photograph. See mFlowDirty(). */
     if (state.m.screen === 'flow' && !state.m.mark) state.m.mark = mDraftSig();
-    root.innerHTML = `<div id="zimpan-progress" class="topbar" style="display:none"><i></i></div>${mobileApp()}${legalSheet()}${helpDialog()}${closeAccountDialog()}`;
+    root.innerHTML = `<div id="zimpan-progress" class="topbar" style="display:none"><i></i></div>${mobileApp()}${legalSheet()}${helpDialog()}${guideDialog()}${closeAccountDialog()}`;
     /* A new screen begins at its own beginning.
 
        Every render puts the scroll position back, which is right for a render
@@ -13576,6 +13730,7 @@ function render() {
   ${installDialog()}
   ${legalSheet()}
   ${helpDialog()}
+  ${guideDialog()}
   ${closeAccountDialog()}
   ${backToTop()}
   ${todoPlanner()}
@@ -16231,6 +16386,28 @@ const ACTIONS = {
     state.route = 'home';
     try { history.replaceState({ route: 'home' }, '', '/'); } catch (e) { /* file:// */ }
     location.reload();
+  },
+
+  /* Opened by hand from either menu. The menus close with it: a dialog over
+     an open drawer is two things asking to be read. */
+  'guide-open': () => {
+    state.menuOpen = false;
+    if (state.m) state.m.accountOpen = false;
+    state.guideStep = 1;
+    render();
+  },
+  'guide-next': () => {
+    if (guideAt() >= GUIDE_STEPS.length) { ACTIONS['guide-skip'](); return; }
+    state.guideStep = guideAt() + 1;
+    render();
+  },
+  /* Skipping and finishing are the same act as far as the app is concerned:
+     it has been offered, and it is not offered again. The menu is the way
+     back, which is why skipping can be this cheap. */
+  'guide-skip': () => {
+    state.guideStep = 0;
+    state.guideDone = true;
+    save(); render();
   },
 
   'help-open': () => {
@@ -21582,6 +21759,7 @@ function mAccountSheet() {
     ${installable() ? menuRow({ act: 'install-open', icon: 'home', label: 'Open Zimpan as a Mobile App' }) : ''}
     ${menuRow({ act: 'team-open', icon: 'people', label: team ? team.name : 'Start a team' })}
     ${menuRow({ act: 'prefs-open', icon: 'sliders', label: 'Preferences' })}
+    ${menuRow({ act: 'guide-open', icon: 'question', label: 'How Zimpan works' })}
     ${menuRow({ act: 'go-blogs', icon: 'article', label: 'Blog' })}
   </div>
   ${menuExit()}
@@ -21840,6 +22018,10 @@ function mFinishSetup() {
 
   state.setupDone = true;
   state.m.screen = 'home';
+  /* Setup asked for the currency and the name; the guide says what the app
+     does with them. Straight on rather than on the next launch, because the
+     next launch is the one where somebody wants to get on with it. */
+  if (!state.guideDone) state.guideStep = 1;
   save();
   queueSync(0);
   render();

@@ -3157,6 +3157,32 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   }
   .m-plan-door-go { flex: none; font-size: 19px; color: #8a7a35; }
 
+  /* ── the guide ──
+     Five cards in the ordinary dialog frame, so it looks like the app rather
+     than like a tour bolted onto it. The scene is the only thing that changes
+     size between the phone and the desk: everything else is already fluid. */
+  .gd {
+    --gd-face: color-mix(in srgb, var(--color-accent) 9%, #fff);
+    --gd-line: color-mix(in srgb, var(--color-accent) 22%, #fff);
+    --gd-ink: var(--color-accent);
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .gd-art {
+    display: block; width: 100%; height: auto; max-height: 168px;
+    border-radius: 16px; background: color-mix(in srgb, var(--color-accent) 4%, #fff);
+    border: 1px solid var(--color-divider);
+  }
+  .gd-say { margin: 0; font-size: 14px; line-height: 1.6; color: var(--color-neutral-700); }
+  .gd-say strong { font-weight: 700; color: var(--color-text); }
+  .gd-rail { display: flex; gap: 6px; }
+  .gd-pip { flex: 1; height: 4px; border-radius: 999px; background: var(--color-neutral-200); }
+  .gd-pip.is-on { background: var(--color-accent); }
+  .gd-acts { display: flex; gap: 10px; }
+  .gd-acts .btn { flex: 1 1 0; }
+  @media (max-width: 720px) {
+    .gd-art { max-height: 132px; }
+  }
+
   .chat-empty { margin: auto 0; text-align: center; }
   .chat-empty p { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--color-neutral-700); }
   .chat-seeds { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; }
