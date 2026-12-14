@@ -2955,6 +2955,24 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     font: inherit; font-size: 14px; font-weight: 600; color: #756f88;
   }
 
+  /* ── the exercise pie ──
+
+     Chart and legend side by side while there is width for both, stacked when
+     there is not. The legend is where every figure actually lives — the
+     wedges carry a share and nothing else — so it must never be the thing
+     that gets squeezed. */
+  .ex-split { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
+  .ex-pie { flex: none; display: block; }
+  .ex-pie-share { font-family: var(--font-body); font-size: 12px; font-weight: 700; }
+  .ex-legend { flex: 1 1 200px; min-width: 0; display: flex; flex-direction: column; gap: 7px; }
+  .ex-leg { display: flex; align-items: center; gap: 9px; font-size: 13px; }
+  .ex-leg-dot { flex: none; width: 11px; height: 11px; border-radius: 3px; }
+  .ex-leg-name {
+    flex: 1; min-width: 0; font-weight: 600; color: var(--color-neutral-900);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .ex-leg-val { flex: none; color: var(--color-neutral-600); font-variant-numeric: tabular-nums; }
+
   .chat-empty { margin: auto 0; text-align: center; }
   .chat-empty p { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--color-neutral-700); }
   .chat-seeds { display: flex; flex-wrap: wrap; gap: 7px; justify-content: center; }

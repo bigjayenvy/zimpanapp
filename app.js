@@ -10706,6 +10706,144 @@ function netRange(shown, best, worst) {
     ${esc(dayLabel(worst.date))} was the other end at ${side(worst)}.`;
 }
 
+/* ── what the exercise was, as a shape ──
+
+   Every workout row already carries its own description, in the note the
+   picker composed: "Weights · Chest: Bench press 3x10 · Legs: Squats 3x8", or
+   "Cardio · 5 km treadmill". exParse reads it back, so this is drawn from what
+   was actually logged rather than from a second store nobody fills in.
+
+   Measured in minutes, because minutes is the one thing every row has. Sets
+   would leave cardio and HIIT off a chart about exercise, and a count of
+   sessions would make a ten-minute stretch the equal of an hour.
+
+   A weights session is divided between the parts it worked, in proportion to
+   the sets written against each — forty minutes at nine sets of chest and
+   three of legs is thirty minutes of chest and ten of legs. Shared evenly
+   where no set counts were written, because the alternative is to throw the
+   session away over a detail nobody was obliged to type.
+
+   A workout with nothing written on it is its own slice rather than being
+   dropped. It is time spent and the chart should say so — and naming the hole
+   is the only thing that gets it filled in. */
+const EX_SLICE_UNSAID = 'Not written down';
+
+function exerciseSplit(dates) {
+  const mins = {};
+  const sets = {};
+  const add = (name, m, s) => {
+    mins[name] = (mins[name] || 0) + m;
+    sets[name] = (sets[name] || 0) + (s || 0);
+  };
+  let sessions = 0;
+  mRowsIn(state.entries, dates).forEach((e) => {
+    const q = matchFollowUp(e);
+    if (!q || q.key !== 'workout') return;
+    const length = span(e);
+    if (!length) return;
+    sessions += 1;
+    const found = exParse(e.note);
+    if (found.type === 'cardio') { add('Cardio', length, 0); return; }
+    if (found.type === 'hiit') { add('HIIT', length, 0); return; }
+    const parts = Object.keys(found.picked || {}).filter((k) => (found.picked[k] || []).length);
+    if (!parts.length) { add(EX_SLICE_UNSAID, length, 0); return; }
+    const each = parts.map((k) => found.picked[k].reduce((a, m) => a + (m.sets || 0), 0));
+    const all = each.reduce((a, n) => a + n, 0);
+    parts.forEach((k, i) => {
+      const share = all ? each[i] / all : 1 / parts.length;
+      add(EX_PART_LABEL[k] || k, length * share, each[i]);
+    });
+  });
+  /* Biggest first, like every other ranked thing in the app — the ordering is
+     the information. "Not written down" is pinned to the bottom whatever its
+     size, because it is an absence rather than a kind of exercise and reading
+     it at the top of a ranking says something untrue. */
+  const names = Object.keys(mins).sort((a, b) => {
+    if (a === EX_SLICE_UNSAID) return 1;
+    if (b === EX_SLICE_UNSAID) return -1;
+    return mins[b] - mins[a];
+  });
+  const rows = names.map((name, i) => ({
+    name,
+    mins: mins[name],
+    sets: Math.round(sets[name]),
+    color: name === EX_SLICE_UNSAID ? '#b8b4c6' : PALETTE[i % PALETTE.length]
+  }));
+  return { rows, sessions, total: rows.reduce((a, r) => a + r.mins, 0) };
+}
+
+/* ── the pie ──
+
+   A pie and not a ring, deliberately. The donut is the app's answer to "how
+   did the day divide", and it is everywhere — the page, the deck, the phone.
+   This answers a different question about a smaller set of rows, and a second
+   ring beside the first would read as the same chart showing something else.
+   A solid wedge says plainly that it is not that chart.
+
+   The share is printed on any wedge wide enough to hold it, and the legend
+   under it carries every figure regardless — so a sliver is never the only
+   place a number lives. */
+const EX_PIE_LABEL_MIN = 0.08;
+
+function exPie(rows, size) {
+  const total = rows.reduce((a, r) => a + r.mins, 0);
+  if (total <= 0) return '';
+  const S = size || 200, C = S / 2, R = S / 2 - 1;
+  /* One slice is a whole circle and has no two ends to draw an arc between:
+     A 360° arc command starts and finishes at the same point, which every
+     renderer is free to treat as a zero-length path. Drawn as a circle. */
+  if (rows.length === 1) {
+    return `
+      <svg class="ex-pie" viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" role="img"
+        aria-label="${esc(rows[0].name)}, all of it">
+        <circle cx="${C}" cy="${C}" r="${R}" fill="${esc(rows[0].color)}"></circle>
+        <text class="ex-pie-share" x="${C}" y="${C}" fill="${inkOn(rows[0].color)}"
+          text-anchor="middle" dominant-baseline="central">100%</text>
+      </svg>`;
+  }
+  let acc = 0;
+  const wedges = rows.map((r) => {
+    const frac = r.mins / total;
+    const a0 = (-90 + 360 * acc) * Math.PI / 180;
+    const a1 = (-90 + 360 * (acc + frac)) * Math.PI / 180;
+    const mid = (-90 + 360 * (acc + frac / 2)) * Math.PI / 180;
+    acc += frac;
+    const x0 = (C + Math.cos(a0) * R).toFixed(2), y0 = (C + Math.sin(a0) * R).toFixed(2);
+    const x1 = (C + Math.cos(a1) * R).toFixed(2), y1 = (C + Math.sin(a1) * R).toFixed(2);
+    const big = frac > 0.5 ? 1 : 0;
+    return {
+      r, frac,
+      d: `M ${C} ${C} L ${x0} ${y0} A ${R} ${R} 0 ${big} 1 ${x1} ${y1} Z`,
+      // Two thirds out from the middle, where a wedge is at its widest.
+      lx: C + Math.cos(mid) * R * 0.62, ly: C + Math.sin(mid) * R * 0.62
+    };
+  });
+  return `
+      <svg class="ex-pie" viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" role="img"
+        aria-label="Exercise split: ${esc(rows.map((r) => `${r.name} ${Math.round((r.mins / total) * 100)}%`).join(', '))}">
+        ${wedges.map((w) => `
+        <path d="${w.d}" fill="${esc(w.r.color)}" stroke="#fff" stroke-width="1.5">
+          <title>${esc(w.r.name)} · ${Math.round(w.frac * 100)}% · ${esc(durShort(Math.round(w.r.mins)))}</title>
+        </path>`).join('')}
+        ${wedges.filter((w) => w.frac >= EX_PIE_LABEL_MIN).map((w) => `
+        <text class="ex-pie-share" x="${w.lx.toFixed(1)}" y="${w.ly.toFixed(1)}" fill="${inkOn(w.r.color)}"
+          text-anchor="middle" dominant-baseline="central">${Math.round(w.frac * 100)}%</text>`).join('')}
+      </svg>`;
+}
+
+/* The line under the chart, which is the part somebody reads first. Said in
+   words rather than as a second row of figures: what the pie shows is a
+   ranking, and the one fact a ranking does not carry is how much there was. */
+function exerciseLine(split) {
+  const { rows, sessions, total } = split;
+  if (!rows.length) return '';
+  const top = rows.find((r) => r.name !== EX_SLICE_UNSAID);
+  const said = `${sessions} ${sessions === 1 ? 'session' : 'sessions'}, ${durShort(Math.round(total))} in all`;
+  if (!top) return `${said}. None of them say what they were — the pie cannot split what was not written.`;
+  const share = Math.round((top.mins / total) * 100);
+  return `${said}, led by ${top.name.toLowerCase()} at ${share}%.`;
+}
+
 /* ── the report deck's donut ──
 
    Not the page's donut. That one is interactive, sits beside a legend and puts
@@ -11201,6 +11339,44 @@ function weightCard(v) {
       </div>`;
 }
 
+/* The exercise pie, on the page.
+
+   Over the window the rest of the column is reading, not the day: one workout
+   is not a split, and a chart that emptied itself every time somebody looked
+   at a Tuesday they did not train on would be a chart nobody trusted. The
+   range control above the donut moves this with it.
+
+   Absent rather than empty when there is nothing to draw. A chart of nothing
+   is a panel that has to be scrolled past for ever by everybody who does not
+   lift, and the app has enough to say without it. */
+function exerciseCard(v) {
+  if (workMode()) return '';
+  const split = exerciseSplit(v.windowDates || []);
+  if (!split.rows.length) return '';
+  return `
+      <div class="blueprint card-w-head" data-sec="exercise">
+        <!-- Its own radio group name. Two seg rows sharing one would be a
+             single group to the browser, and only one radio in a group can be
+             checked — so the second row to paint would quietly uncheck the
+             first, which is exactly what it did. The action on each chip still
+             sets the one window; it is the markup that has to differ. -->
+        ${cardHead('Exercises performed', esc(exerciseLine(split)), segRange('exrange'))}
+        <div class="card-body">
+          <div class="ex-split">
+            ${exPie(split.rows, 196)}
+            <div class="ex-legend">
+              ${split.rows.map((r) => `
+              <div class="ex-leg">
+                <span class="ex-leg-dot" style="background: ${esc(r.color)};"></span>
+                <span class="ex-leg-name">${esc(r.name)}</span>
+                <span class="ex-leg-val">${esc(durShort(Math.round(r.mins)))}${r.sets ? ` · ${r.sets} ${r.sets === 1 ? 'set' : 'sets'}` : ''}</span>
+              </div>`).join('')}
+            </div>
+          </div>
+        </div>
+      </div>`;
+}
+
 function pastCard(v) {
   // Part of the Insights section, which this product does not have. See
   // insightsHeading().
@@ -11584,6 +11760,7 @@ function timeDesktop(v) {
       <div data-sec="ins-head">${insightsHeading()}</div>
       <div data-sec="ins-today">${todayCard(v)}</div>
       <div data-sec="ins-past">${pastCard(v)}</div>
+      <div data-sec="ins-exercise">${exerciseCard(v)}</div>
       <div data-sec="ins-weight">${weightCard(v)}</div>
     </div>
 
@@ -20527,6 +20704,8 @@ function mInsights() {
       </div>`).join('')}
   </div>` : ''}
 
+  ${mExerciseCard(money)}
+
   <div style="border-radius:20px;padding:18px;background:#efedf6;border:1px solid rgba(47,28,102,.07);margin-bottom:14px;">
     <div style="font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:#7450e4;margin-bottom:7px;">Noticed</div>
     <p style="margin:0;font-size:14.5px;line-height:1.5;color:#3b3648;">${esc(mNotice(money))}</p>
@@ -20534,6 +20713,32 @@ function mInsights() {
 
   ${mDonateCard()}
 </div>`;
+}
+
+/* The same pie on the phone, under the split it belongs beside.
+
+   Only on the activity tab: an exercise is not a spend, and a chart about
+   workouts sitting under a month of groceries is a chart in the wrong
+   conversation. Same window as the rest of the screen — Insights reads a
+   stretch, and this is one more thing that stretch has to say. */
+function mExerciseCard(money) {
+  if (money || workMode()) return '';
+  const split = exerciseSplit(mInsightDates());
+  if (!split.rows.length) return '';
+  return `
+  <div class="card" style="border-radius:20px;box-shadow:${M_SHADOW_MD};padding:18px;gap:0;margin-bottom:14px;">
+    <span style="font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:#756f88;">Exercises performed</span>
+    <p style="margin:7px 0 16px;font-size:13px;line-height:1.5;color:#756f88;">${esc(exerciseLine(split))}</p>
+    <div style="display:flex;justify-content:center;margin-bottom:16px;">${exPie(split.rows, 184)}</div>
+    <div style="display:flex;flex-direction:column;gap:9px;">
+      ${split.rows.map((r) => `
+      <div style="display:flex;align-items:center;gap:9px;font-size:13.5px;">
+        <span style="flex:none;width:11px;height:11px;border-radius:3px;background:${esc(r.color)};"></span>
+        <span style="flex:1;min-width:0;font-weight:600;color:#16131f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.name)}</span>
+        <span style="flex:none;color:#756f88;">${esc(durShort(Math.round(r.mins)))}${r.sets ? ` · ${r.sets} ${r.sets === 1 ? 'set' : 'sets'}` : ''}</span>
+      </div>`).join('')}
+    </div>
+  </div>`;
 }
 
 /* ── 9. tab bar, sheets ── */
