@@ -12398,7 +12398,6 @@ function timeDesktop(v) {
       <div data-sec="ins-head">${insightsHeading()}</div>
       <div data-sec="ins-today">${todayCard(v)}</div>
       <div data-sec="ins-past">${pastCard(v)}</div>
-      <div data-sec="ins-exercise">${exerciseCard(v)}</div>
       <div data-sec="ins-weight">${weightCard(v)}</div>
     </div>
 
@@ -12435,6 +12434,10 @@ function timeDesktop(v) {
       </div>
 
       <div data-sec="timeline">${timelineCard(v)}</div>
+      <!-- Under the day rather than down in the insights column: the hours
+           bar is where somebody is already looking for what the day was made
+           of, and "which of those were exercise" is the next question. -->
+      <div data-sec="ins-exercise">${exerciseCard(v)}</div>
     </div>
   </div>`;
 }
