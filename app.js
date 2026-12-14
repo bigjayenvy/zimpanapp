@@ -1259,6 +1259,9 @@ const state = {
   // noteSkipped is per-session on purpose: skipping is an answer, so the same
   // question stops asking until the next page load.
   notePrompt: null, noteDraft: '', noteSkipped: {},
+  /* The plan being walked through, which is not on either pad until the last
+     press. See planWizard(). */
+  pw: pwBlank(),
   /* The meal that was logged with nothing written in it, and the meals already
      told about it. Both per-session: the warning is worth showing once per
      meal, and never twice for the same one. */
@@ -5398,6 +5401,21 @@ function padWaitNote(kind, what) {
    the money planner has three of them and the activity planner two, and a
    heading that looked different on one side would read as a different kind of
    thing rather than the same idea twice. */
+/* The guided way in, above both pads.
+
+   One button rather than one per list, because which list it belongs to is
+   the second question the wizard asks and not something anybody should have
+   to answer by choosing a button. The quick adds under each section stay —
+   they are faster once you know, and this is for when you do not. */
+function pwOpener(what) {
+  return `
+  <button type="button" class="pw-open" data-act="pw-open">
+    <span class="pw-open-ico">${nodeIcon('calendar', 17)}</span>
+    <span class="pw-open-text"><strong>Make a plan</strong><span>${esc(what)}</span></span>
+    <span class="pw-open-go" aria-hidden="true">›</span>
+  </button>`;
+}
+
 function plSection(o) {
   return `
   <section class="pl-sec">
@@ -5428,13 +5446,14 @@ function todoBody() {
   if (plView('todo') === 'cal') {
     return `
   ${padWaitNote('todos', 'The Activity Planner')}
-  ${plShell('todo', plDaySection('todo') + plLooseSection('todo'), 'data-todo-list')}`;
+  ${plShell('todo', plDaySection('todo') + plLooseSection('todo'), 'data-todo-list', pwOpener('Pick a day, pick what it is, check it over.'))}`;
   }
 
   const planned = plKeep('todo', todoPlanned());
   const notes = plKeep('todo', todoNotes());
   return `
   ${padWaitNote('todos', 'The Activity Planner')}
+  ${pwOpener('Pick a day, pick what it is, check it over.')}
   ${plCalBar('todo')}
   <div class="todo-list pl-list" data-todo-list>
     ${plSection({
@@ -6615,9 +6634,10 @@ function plCalendar(side) {
    there. Cells in the last two rows already open upwards rather than down. By
    the time the grid has scrolled far enough to clip one, it has scrolled far
    enough that you are reading cards instead. */
-function plShell(side, inner, listAttr) {
+function plShell(side, inner, listAttr, before) {
   return `
   <div class="todo-list pl-list" ${listAttr}>
+    ${before || ''}
     ${plCalendar(side)}
     ${inner}
   </div>`;
@@ -6966,11 +6986,12 @@ function planBody() {
     return `
   ${planSum()}
   ${padWaitNote('plans', 'The Money Planner')}
-  ${plShell('plan', plDaySection('plan') + plLooseSection('plan'), 'data-plan-list')}`;
+  ${plShell('plan', plDaySection('plan') + plLooseSection('plan'), 'data-plan-list', pwOpener('Pick a day, pick what it is, check it over.'))}`;
   }
   return `
   ${planSum()}
   ${padWaitNote('plans', 'The Money Planner')}
+  ${pwOpener('Pick a day, pick what it is, check it over.')}
   ${plCalBar('plan')}
   <div class="todo-list pl-list" data-plan-list>
     ${PLAN_KINDS.map((k) => {
@@ -6988,6 +7009,290 @@ function planBody() {
     });
   }).join('')}
   </div>`;
+}
+
+/* ── making a plan, one question at a time ──
+
+   Both planners already let you add a line: press the button under a list and
+   an empty card appears with the caret in it. That is the fast path and it
+   stays. It is also a path that assumes you know which of the four lists you
+   want before you have decided what the thing is — and it leaves a half-filled
+   card on the pad if you change your mind, which is how a planner fills up
+   with blank rows.
+
+   This is the other way in. One question a screen, in the order somebody
+   actually has them: when, then what kind, then the details, then a look at
+   the whole thing before it is written. Nothing is added to the pad until the
+   last press, so backing out of it leaves no trace — and every step can be
+   gone back to, including from the summary, which is the only way a summary is
+   worth showing.
+
+   The date comes first because it is the question that settles the rest. A
+   thing with a day on it is a due, a subscription or a task; a thing without
+   one is a note, which is a different kind of object and not a worse one. So
+   skipping the calendar is a real answer rather than a way out of it.
+
+   One dialog for both shapes of screen, like the planners themselves: lb-back
+   is already the phone's full-width sheet. */
+
+/* Declared as a function rather than as a constant object, because the state
+   literal at the top of this file reads it while the module is still being
+   evaluated — a `const` down here would still be in its dead zone. A function
+   declaration is hoisted whole, and a fresh object per call is what the
+   wizard wants anyway: a shared blank would be written into by the first
+   draft and arrive dirty for the second. */
+function pwBlank() {
+  return {
+    open: false, step: 1, when: '', skipped: false, month: '',
+    kind: '', side: '', text: '', amount: '', total: '', purpose: '', category: '', dir: 'out'
+  };
+}
+
+const pwSteps = () => ['when', 'kind', 'what', 'check'];
+const pwAt = () => Math.max(1, Math.min(4, Number(state.pw.step) || 1));
+const pwMonth = () => state.pw.month || (state.pw.when || todayIso).slice(0, 7);
+
+/* What the chosen kind is, as the planner's own vocabulary.
+
+   `side` says which pad it lands on and `kind` says which list of that pad.
+   The activity planner has no kinds — a to-do with a day is planned and one
+   without is a note — so its two entries differ only in whether a date came
+   with them, which is exactly what the pad does with them afterwards. */
+const PW_KINDS = [
+  { key: 'due', side: 'plan', group: 'Money', name: 'A due',
+    sub: 'One date, one payment. A bill, rent, a tuition instalment.', dated: true },
+  { key: 'sub', side: 'plan', group: 'Money', name: 'A subscription',
+    sub: 'Charged every month on the same day, for as long as you keep it.', dated: true },
+  { key: 'loan', side: 'plan', group: 'Money', name: 'A loan',
+    sub: 'A debt being paid down monthly, with a total and an end.', dated: true },
+  { key: 'task', side: 'todo', group: 'Activity', name: 'A task',
+    sub: 'Something to do on that day. Start it and the timer takes its name.', dated: true },
+  /* The two undated ones. Offered only when the calendar was skipped, because
+     a note is what a plan with no date IS — picking one over a date would be
+     throwing away an answer already given. */
+  { key: 'note', side: 'plan', group: 'Money', name: 'A money note',
+    sub: 'Money you are thinking about rather than money with a date on it.', dated: false },
+  { key: 'tnote', side: 'todo', group: 'Activity', name: 'An activity note',
+    sub: 'Written down now, given a day when you know what it is.', dated: false }
+];
+const pwKindOf = (k) => PW_KINDS.find((o) => o.key === k) || null;
+const pwOffered = () => PW_KINDS.filter((o) => o.dated !== state.pw.skipped);
+
+/* Whether the step on screen has been answered well enough to leave. The
+   calendar always has — skipping is an answer — and the details step wants a
+   name, because a line on a planner with no words on it is a line nobody can
+   read next week. */
+function pwCan() {
+  const p = state.pw;
+  if (pwAt() === 1) return true;
+  if (pwAt() === 2) return !!pwKindOf(p.kind);
+  if (pwAt() === 3) return !!String(p.text || '').trim();
+  return true;
+}
+
+/* The calendar, with nothing on it but the days.
+
+   Not the planners' own grid. That one draws every line already on the pad,
+   which is the right thing in a planner and the wrong thing here: this is a
+   field being filled in, and a wash of other people's dots over the answer
+   makes it harder to see which day is chosen. Same classes, so it is the same
+   calendar to look at. */
+/* The name is the only thing holding this step shut, and data-sync does not
+   re-render — so the button is repainted by hand rather than left greyed out
+   under a field that already has a name in it. */
+function pwNextCan() {
+  const btn = root.querySelector('[data-act="pw-next"], [data-act="pw-save"]');
+  if (btn) btn.disabled = !pwCan();
+}
+
+function pwCalendar() {
+  const ym = pwMonth();
+  const chosen = state.pw.when;
+  const [y, m] = dParts(ym + '-01');
+  const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const len = monthLen(y, m);
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<span class="pl-cell is-pad"></span>');
+  for (let d = 1; d <= len; d++) {
+    const date = `${ym}-${pad(d)}`;
+    const cls = ['pl-cell'];
+    if (date === chosen) cls.push('is-on');
+    if (date === todayIso) cls.push('is-today');
+    cells.push(`
+    <button type="button" class="${cls.join(' ')}" data-act="pw-day" data-date="${esc(date)}"
+      aria-pressed="${date === chosen}" aria-label="${esc(mLongDate(date))}">
+      <span class="pl-cell-n">${d}</span>
+    </button>`);
+  }
+  while (cells.length % 7) cells.push('<span class="pl-cell is-pad"></span>');
+  const step = (d, label, aria) => `
+    <button type="button" class="pl-nav" data-act="pw-month" data-d="${d}" aria-label="${esc(aria)}">${label}</button>`;
+  return `
+  <div class="pl-cal pw-cal">
+    <div class="pl-cal-bar">
+      ${step(-1, '‹', 'Previous month')}
+      <h4 class="pl-cal-name">${esc(new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</h4>
+      ${step(1, '›', 'Next month')}
+      ${ym === todayIso.slice(0, 7) ? '' : `<button type="button" class="pl-cal-today" data-act="pw-today">Today</button>`}
+    </div>
+    <div class="pl-dows" aria-hidden="true">${PL_DOWS.map((d) => `<span>${d}</span>`).join('')}</div>
+    <div class="pl-days">${cells.join('')}</div>
+  </div>`;
+}
+
+function pwStepWhen() {
+  const p = state.pw;
+  return `
+  <p class="pw-lead">Pick the day it lands on. Everything after this follows from it.</p>
+  ${pwCalendar()}
+  <div class="pw-skiprow">
+    <button type="button" class="pw-skip${p.skipped ? ' is-on' : ''}" data-act="pw-skip">
+      <strong>No date yet</strong>
+      <span>Write it down as a note. Give it a day when you know.</span>
+    </button>
+  </div>`;
+}
+
+function pwStepKind() {
+  const p = state.pw;
+  const groups = [];
+  pwOffered().forEach((o) => {
+    let g = groups.find((x) => x.name === o.group);
+    if (!g) { g = { name: o.group, rows: [] }; groups.push(g); }
+    g.rows.push(o);
+  });
+  return `
+  <p class="pw-lead">${p.skipped
+    ? 'Which pad does it belong on? Neither one needs a date.'
+    : `What lands on ${esc(mLongDate(p.when))}?`}</p>
+  ${groups.map((g) => `
+  <div class="pw-group">
+    <h4 class="pw-group-name">${esc(g.name)}</h4>
+    ${g.rows.map((o) => `
+    <button type="button" class="pw-opt${p.kind === o.key ? ' is-on' : ''}" data-act="pw-kind" data-kind="${esc(o.key)}">
+      <span class="pw-opt-text"><strong>${esc(o.name)}</strong><span>${esc(o.sub)}</span></span>
+      <span class="pw-opt-go" aria-hidden="true">›</span>
+    </button>`).join('')}
+  </div>`).join('')}`;
+}
+
+function pwStepWhat() {
+  const p = state.pw;
+  const spec = pwKindOf(p.kind);
+  if (!spec) return '';
+  const money = spec.side === 'plan';
+  const cats = pickCategories().map((c) => c.name);
+  return `
+  <p class="pw-lead">${esc(money
+    ? (spec.key === 'loan' ? 'What is the loan for, and what does it cost each month?'
+      : spec.key === 'sub' ? 'What are you subscribed to, and what does it cost?'
+        : 'What is it, and how much?')
+    : 'What is the task? The planner starts the timer on it with this name.')}</p>
+  <div class="pw-field">
+    <label for="pw-text">${esc(money ? 'What it is' : 'The task')}</label>
+    <input class="input" id="pw-text" data-k="pw-text" data-sync="pw.text" maxlength="200"
+      placeholder="${esc(money ? (spec.key === 'sub' ? 'e.g. Netflix' : spec.key === 'loan' ? 'e.g. House mortgage' : 'e.g. Electricity bill') : 'e.g. Ring the dentist')}"
+      value="${esc(p.text)}" data-enter="pw-next" data-live-pw autocomplete="off">
+  </div>
+  ${money ? `
+  <div class="pw-pair">
+    <div class="pw-field">
+      <label for="pw-amount">${esc(spec.key === 'loan' ? 'Monthly payment' : 'Amount')}</label>
+      <input class="input" id="pw-amount" type="text" inputmode="decimal" data-k="pw-amount"
+        data-sync="pw.amount" placeholder="0.00" value="${esc(p.amount)}" autocomplete="off">
+    </div>
+    <div class="pw-field">
+      <label for="pw-purpose">Purpose</label>
+      <select class="input" id="pw-purpose" data-change="pw-purpose">
+        <option value="">Not filed yet</option>
+        ${pickPurposes().map((x) => `<option value="${esc(x.name)}"${x.name === p.purpose ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}
+      </select>
+    </div>
+  </div>
+  ${spec.key === 'loan' ? `
+  <div class="pw-field">
+    <label for="pw-total">Total borrowed</label>
+    <input class="input" id="pw-total" type="text" inputmode="decimal" data-k="pw-total"
+      data-sync="pw.total" placeholder="0.00" value="${esc(p.total)}" autocomplete="off">
+  </div>` : ''}
+  <p class="pw-why">${esc(spec.key === 'loan'
+    ? 'Both figures can wait — the card asks for them again, and the progress bar stays quiet until it has the total.'
+    : 'The amount can wait — a line with a name and a date is already worth having.')}</p>`
+    : `
+  <div class="pw-field">
+    <label for="pw-cat">Category <span>optional</span></label>
+    <select class="input" id="pw-cat" data-change="pw-cat">
+      <option value="">No category</option>
+      ${cats.map((n) => `<option value="${esc(n)}"${n === p.category ? ' selected' : ''}>${esc(n)}</option>`).join('')}
+    </select>
+  </div>
+  <p class="pw-why">The category comes across when you start the timer on it, so the hour files itself.</p>`}`;
+}
+
+/* The summary, with every line a way back to the step that wrote it.
+
+   A confirmation nobody can act on is a speed bump. Each row names the step it
+   came from and presses back to it, so correcting the date is one press rather
+   than three backs and three nexts. */
+function pwStepCheck() {
+  const p = state.pw;
+  const spec = pwKindOf(p.kind);
+  if (!spec) return '';
+  const money = spec.side === 'plan';
+  const value = money ? money2(String(p.amount || '').replace(/[^0-9.]/g, '')) : 0;
+  const owed = spec.key === 'loan' ? money2(String(p.total || '').replace(/[^0-9.]/g, '')) : 0;
+  const row = (step, label, said, missing) => `
+    <button type="button" class="pw-sum" data-act="pw-to" data-step="${step}">
+      <span class="pw-sum-k">${esc(label)}</span>
+      <span class="pw-sum-v${missing ? ' is-blank' : ''}">${esc(said)}</span>
+      <span class="pw-sum-go" aria-hidden="true">${nodeIcon('pencil', 14)}</span>
+    </button>`;
+  return `
+  <p class="pw-lead">Here is what will go on the ${money ? 'Money' : 'Activity'} Planner. Press any line to change it.</p>
+  <div class="pw-sums">
+    ${row(2, 'What', spec.name)}
+    ${row(3, money ? 'Called' : 'The task', String(p.text || '').trim() || 'Unnamed', !String(p.text || '').trim())}
+    ${money ? row(3, spec.key === 'loan' ? 'Monthly payment' : 'Amount',
+    value ? amount(value) : 'Not set yet', !value) : ''}
+    ${spec.key === 'loan' ? row(3, 'Total borrowed', owed ? amount(owed) : 'Not set yet', !owed) : ''}
+    ${money
+    ? row(3, 'Purpose', p.purpose || 'Not filed yet', !p.purpose)
+    : row(3, 'Category', p.category || 'No category', !p.category)}
+    ${row(1, spec.key === 'sub' ? 'Charged on' : 'When',
+    p.skipped ? 'No date — it goes on as a note'
+      : spec.key === 'sub' ? `The ${ordinal(dParts(p.when)[2])} of every month`
+        : mLongDate(p.when))}
+  </div>
+  ${spec.key === 'loan' && owed && value ? `
+  <p class="pw-why">${esc(`That is ${loanMonths({ total: owed, amount: value })} payments in all, if nothing changes.`)}</p>` : ''}`;
+}
+
+const PW_TITLES = ['When is it?', 'What kind of thing is it?', 'The details', 'Does this look right?'];
+
+function planWizard() {
+  if (!state.pw.open) return '';
+  const at = pwAt();
+  const body = at === 1 ? pwStepWhen() : at === 2 ? pwStepKind() : at === 3 ? pwStepWhat() : pwStepCheck();
+  const last = at === 4;
+  return lightbox({
+    icon: 'calendar',
+    tone: '#10756c',
+    kicker: `Step ${at} of 4`,
+    title: PW_TITLES[at - 1],
+    body: `
+      <div class="pw">
+        <div class="pw-rail" aria-hidden="true">
+          ${[1, 2, 3, 4].map((n) => `<span class="pw-pip${n <= at ? ' is-on' : ''}"></span>`).join('')}
+        </div>
+        ${body}
+      </div>`,
+    closeAct: 'pw-close',
+    actsClass: 'pw-acts',
+    actions: `
+      <button class="btn btn-ghost" data-act="${at === 1 ? 'pw-close' : 'pw-back'}">${at === 1 ? 'Cancel' : 'Back'}</button>
+      <button class="btn btn-primary" data-act="${last ? 'pw-save' : 'pw-next'}"${pwCan() ? '' : ' disabled'}>${
+  last ? 'Add to planner' : 'Continue'}</button>`
+  });
 }
 
 /* The whole money planner, as one dialog. Same shell as the activity planner,
@@ -13275,6 +13580,7 @@ function render() {
   ${backToTop()}
   ${todoPlanner()}
   ${planPlanner()}
+  ${planWizard()}
   ${planLogDialog()}
   ${moneyLogDialog()}
   ${todoWhyDialog()}
@@ -15680,6 +15986,141 @@ const ACTIONS = {
     render();
   },
 
+  /* ── the plan wizard ── */
+
+  /* Opened on a day when one is handed over — from a square on a planner's
+     calendar, or from the phone's logger, which is the one place somebody
+     reaches for a date and finds they wanted a plan instead. */
+  'pw-open': (el) => {
+    const when = String((el && el.dataset.when) || '');
+    const dated = /^\d{4}-\d{2}-\d{2}$/.test(when) ? when : '';
+    state.pw = Object.assign(pwBlank(), {
+      open: true,
+      when: dated,
+      month: (dated || todayIso).slice(0, 7)
+    });
+    // The pads themselves get out of the way: the wizard is about to put
+    // something on one of them, and which one is not settled yet.
+    state.planOpen = false; state.todoOpen = false;
+    state.menuOpen = false;
+    if (state.m) {
+      state.m.accountOpen = false;
+      state.m.logPick = false;
+      /* And out of the logger, when that is where this was pressed. The draft
+         goes with it: a plan is not a half-written entry, and carrying the
+         words across would put a name in the wizard that was typed as an
+         answer to a different question. mPlanDoor keeps this button away from
+         a timed draft, which is the only draft that cannot be retyped. */
+      if (state.m.screen === 'flow') { mResetDraft(); state.m.screen = 'home'; }
+    }
+    render();
+  },
+  // Nothing has been written, so closing writes nothing back.
+  'pw-close': () => { state.pw = pwBlank(); render(); },
+  'pw-back': () => {
+    /* Out of the kind step with the calendar skipped, the skip is undone on
+       the way past: arriving back on a calendar that has already been
+       answered "no" would show a date picker nobody can pick from. */
+    const at = pwAt();
+    if (at === 2 && state.pw.skipped) state.pw.skipped = false;
+    state.pw.step = Math.max(1, at - 1);
+    render();
+  },
+  'pw-next': () => {
+    if (!pwCan()) return;
+    state.pw.step = Math.min(4, pwAt() + 1);
+    render();
+  },
+  // Straight to the step that wrote a line, from the summary.
+  'pw-to': (el) => {
+    const want = Math.max(1, Math.min(4, parseInt(el.dataset.step, 10) || 1));
+    state.pw.step = want;
+    render();
+  },
+  'pw-day': (el) => {
+    const when = String(el.dataset.date || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(when)) return;
+    /* Picking a day answers the step, so it moves on. Pressing the day
+       already chosen moves on too — it is the same answer, said again. */
+    state.pw.when = when;
+    state.pw.skipped = false;
+    state.pw.month = when.slice(0, 7);
+    state.pw.step = 2;
+    render();
+  },
+  'pw-month': (el) => {
+    state.pw.month = plShiftMonth(pwMonth(), Number(el.dataset.d) || 0);
+    render();
+  },
+  'pw-today': () => { state.pw.month = todayIso.slice(0, 7); render(); },
+  /* Skipping is an answer and not a way out, so it goes forward like one —
+     and it clears the date, because a draft holding both a date and "no date"
+     would have to pick one at the end, which is a decision the person already
+     made here. */
+  'pw-skip': () => {
+    Object.assign(state.pw, { skipped: true, when: '', kind: '', step: 2 });
+    render();
+  },
+  'pw-kind': (el) => {
+    const spec = pwKindOf(String(el.dataset.kind || ''));
+    if (!spec) return;
+    state.pw.kind = spec.key;
+    state.pw.side = spec.side;
+    state.pw.step = 3;
+    state.focusField = 'pw-text';
+    render();
+  },
+
+  /* The one press that writes anything.
+
+     Through the same `touch` every other row goes through, so the line is
+     stamped, queued and merged exactly like one typed into the pad by hand —
+     and the pad it landed on opens behind the wizard, on the day it landed,
+     so the thing just made is the thing on screen rather than something to go
+     looking for. */
+  'pw-save': () => {
+    const p = state.pw;
+    const spec = pwKindOf(p.kind);
+    const text = String(p.text || '').trim().slice(0, 200);
+    if (!spec || !text) return;
+    const when = p.skipped ? '' : p.when;
+
+    if (spec.side === 'todo') {
+      const row = touch('todos', {
+        id: newTodoId(), text, status: 'pending',
+        date: when || undefined,
+        category: p.category || undefined,
+        createdAt: Date.now()
+      });
+      state.todos = state.todos.concat([row]);
+      state.todoOpen = true;
+      if (when) { plWhere('todo').day = when; plWhere('todo').month = when.slice(0, 7); }
+    } else {
+      const kind = spec.key === 'note' ? 'note' : spec.key;
+      const day = when ? dParts(when)[2] : 0;
+      const row = touch('plans', {
+        id: newPlanId(), text,
+        amount: money2(String(p.amount || '').replace(/[^0-9.]/g, '')),
+        purpose: p.purpose || undefined,
+        dir: 'out', status: 'planned', kind, createdAt: Date.now(),
+        /* A subscription keeps the day of the month and works its own date
+           out from it; everything else keeps the date it was given. A note
+           keeps neither, which is what makes it one. */
+        due: kind === 'note' ? undefined : (kind === 'sub' ? firstMonthly(day || 1) : when || undefined),
+        day: kind === 'note' ? undefined : (day || undefined),
+        total: kind === 'loan' ? money2(String(p.total || '').replace(/[^0-9.]/g, '')) : 0,
+        paid: 0
+      });
+      state.plans = state.plans.concat([row]);
+      state.planOpen = true;
+      if (when && kind !== 'sub') { plWhere('plan').day = when; plWhere('plan').month = when.slice(0, 7); }
+    }
+
+    state.pw = pwBlank();
+    save(); queueSync(0); render();
+    flash(`Planned · ${text}`);
+  },
+
   'plan-del': (el) => {
     const id = String(el.dataset.id || '');
     const row = findRow('plans', id);
@@ -16619,6 +17060,9 @@ const CHANGES = {
      next 3rd, not the one that has gone — which is what firstMonthly answers,
      and why picking a day never puts a line into the overdue state on the
      strength of a calendar rather than a missed payment. */
+  'pw-purpose': (el) => { state.pw.purpose = el.value || ''; render(); },
+  'pw-cat': (el) => { state.pw.category = el.value || ''; render(); },
+
   'plan-day': (el) => {
     const row = findRow('plans', el.dataset.id);
     if (!row) return;
@@ -19140,7 +19584,36 @@ ${mLabel('When')}
 <div style="display:flex;flex-wrap:wrap;gap:8px;">
   ${chip('today', 'Today')}${chip('yesterday', 'Yesterday')}${chip('earlier', s.day === 'earlier' ? esc(dayLabel(mDraftIso())) : 'Pick a date')}
 </div>
-${s.day === 'earlier' ? mCalendar() : ''}`;
+${s.day === 'earlier' ? mCalendar() : ''}
+${mPlanDoor()}`;
+}
+
+/* The other thing somebody reaching for a date might have meant.
+
+   Today and Yesterday are for what happened. "Pick a date" is for what
+   happened and was forgotten — which is most of what it is used for, and why
+   it stays. But a hand on that chip is often reaching past it: the thing has
+   not happened yet, and the log is the wrong pad for it. An entry dated next
+   Tuesday is not a measurement, it is a wish, and the tracker would count it
+   among the hours of a week nobody has lived.
+
+   So the forward half gets its own door, in the planner's own amber rather
+   than this flow's violet — because it does not lead further into this flow,
+   it leads out of it.
+
+   Not over a timed draft. That measurement was made by waiting and cannot be
+   taken again, and this button throws the draft away. */
+function mPlanDoor() {
+  if (state.m.timed) return '';
+  return `
+<button type="button" data-act="pw-open" class="m-plan-door">
+  <span class="m-plan-door-ico">${nodeIcon('calendar', 18)}</span>
+  <span class="m-plan-door-text">
+    <strong>Make a plan instead</strong>
+    <span>Not something that happened — something coming up</span>
+  </span>
+  <span class="m-plan-door-go" aria-hidden="true">›</span>
+</button>`;
 }
 
 /* The category grid, shared by time's step 2 and money's step 3. Drawn from the
@@ -19275,7 +19748,8 @@ ${mLabel('When')}
   ${mDayChip('today', 'Today')}${mDayChip('yesterday', 'Yesterday')}
   ${mDayChip('earlier', s.day === 'earlier' ? dayLabel(mDraftIso()) : 'Pick a date')}
 </div>
-${s.day === 'earlier' ? mCalendar() : ''}`;
+${s.day === 'earlier' ? mCalendar() : ''}
+${mPlanDoor()}`;
 }
 
 /* Time's step 3. The drag track is the centrepiece and everything else on the
@@ -21138,6 +21612,7 @@ function mobileApp() {
   ${s.accountOpen ? mAccountSheet() : ''}
   ${todoPlanner()}
   ${planPlanner()}
+  ${planWizard()}
   ${planLogDialog()}
   ${moneyLogDialog()}
   ${todoWhyDialog()}
@@ -22620,6 +23095,7 @@ root.addEventListener('input', (ev) => {
   // What you are timing has to survive a reload too, not just the start time.
   if (el.dataset.sync === 'timerActivity') queueTimerSave();
   if (el.hasAttribute('data-live-name')) mPaintNext();
+  if (el.hasAttribute('data-live-pw')) pwNextCan();
   if (el.hasAttribute('data-live-dur')) {
     const out = root.querySelector('[data-form-duration]');
     if (out) {
