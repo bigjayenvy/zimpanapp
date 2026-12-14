@@ -2983,9 +2983,14 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     font-family: var(--font-heading); font-size: 21px; line-height: 1.1; color: #16131f;
   }
   .m-logpick-lead { margin: -6px 0 4px; font-size: 13.5px; line-height: 1.5; color: #756f88; }
+  /* Two of them across, equal width whatever is written in them: 1fr twice
+     rather than auto, so the shorter tile does not come out narrower and read
+     as the lesser answer. */
+  .m-logpick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: stretch; }
   .m-logpick {
-    display: flex; align-items: center; gap: 13px; width: 100%; min-height: 64px;
-    padding: 13px 15px; border-radius: 18px; cursor: pointer; text-align: left;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 0;
+    width: 100%; height: 100%; padding: 15px 14px 16px;
+    border-radius: 18px; cursor: pointer; text-align: left;
     font: inherit; color: #16131f; background: #fff;
     border: 1px solid rgba(36, 31, 48, .1); box-shadow: 0 2px 8px rgba(47, 28, 102, .07);
   }
@@ -2995,15 +3000,26 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     box-shadow: 0 10px 24px rgba(79, 70, 229, .32);
   }
   .m-logpick-ico {
-    flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
+    flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
     background: color-mix(in srgb, var(--color-accent) 12%, transparent); color: var(--color-accent-700);
   }
   .m-logpick.is-primary .m-logpick-ico { background: rgba(255, 255, 255, .2); color: #fff; }
-  .m-logpick-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .m-logpick-text strong { font-family: var(--font-heading); font-weight: 700; font-size: 16px; line-height: 1.15; }
-  .m-logpick-text span { font-size: 12.5px; line-height: 1.35; color: #756f88; }
-  .m-logpick.is-primary .m-logpick-text span { color: rgba(255, 255, 255, .84); }
-  .m-logpick-go { flex: none; font-size: 19px; opacity: .55; }
+  /* The title and its line belong together; the icon is the thing set apart
+     from them, so the space goes above the pair rather than inside it. */
+  .m-logpick-ico { margin-bottom: 13px; }
+  .m-logpick > strong {
+    margin-bottom: 4px;
+    font-family: var(--font-heading); font-weight: 700; font-size: 15.5px; line-height: 1.2;
+  }
+  /* Pushed to the foot of the tile so the two titles sit on the same line
+     even when one of them wraps and the other does not. */
+  .m-logpick-sub { margin-top: auto; font-size: 12px; line-height: 1.35; color: #756f88; }
+  .m-logpick.is-primary .m-logpick-sub { color: rgba(255, 255, 255, .84); }
+  /* Below about 340px two tiles are narrower than the words in them. */
+  @media (max-width: 339px) {
+    .m-logpick-row { grid-template-columns: 1fr; }
+    .m-logpick-sub { margin-top: 0; }
+  }
   /* A way out that is not either answer. Tapping past the sheet does the same
      thing, but a sheet this tall covers most of the screen and there is not
      much "past" left to tap. */

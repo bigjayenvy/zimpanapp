@@ -21167,21 +21167,24 @@ function installDialog() {
    nothing. */
 function mLogPickSheet() {
   if (!state.m.logPick) return '';
-  const row = (act, ico, title, sub, primary) => `
+  /* Two tiles rather than two rows. Side by side they are one glance instead
+     of a list to read down, and at half the width there is no room for a
+     sentence — so the icon does the work the chevron used to, and the words
+     under each are as short as they can be and still say which is which. */
+  const tile = (act, ico, title, sub, primary) => `
     <button data-act="${esc(act)}" class="m-logpick${primary ? ' is-primary' : ''}">
-      <span class="m-logpick-ico">${nodeIcon(ico, 22)}</span>
-      <span class="m-logpick-text">
-        <strong>${esc(title)}</strong>
-        <span>${esc(sub)}</span>
-      </span>
-      <span class="m-logpick-go" aria-hidden="true">›</span>
+      <span class="m-logpick-ico">${nodeIcon(ico, 23)}</span>
+      <strong>${esc(title)}</strong>
+      <span class="m-logpick-sub">${esc(sub)}</span>
     </button>`;
   return mSheet(`
   <div class="m-logpick-wrap">
     <strong class="m-logpick-head">Log something</strong>
     <p class="m-logpick-lead">Say it out loud, or fill it in yourself.</p>
-    ${row('m-log-voice', 'mic', 'Log with voice', 'Talk it through — Zimpan writes the row', true)}
-    ${row('m-log-manual', 'pencil', 'Log manually', 'The form: what, how long, which day', false)}
+    <div class="m-logpick-row">
+      ${tile('m-log-manual', 'pencil', 'Log manually', 'Type in what and when', false)}
+      ${tile('m-log-voice', 'mic', 'Log with voice', 'Say it, Zimpan writes it', true)}
+    </div>
     <button class="m-logpick-cancel" data-act="m-log-pick-close">Cancel</button>
   </div>`, '22px 20px 24px', 'm-log-pick-close');
 }
