@@ -7322,9 +7322,17 @@ function planWizard() {
         ${body}
       </div>`,
     closeAct: 'pw-close',
+    /* Two ways back, because the two are asked at different moments. The arrow
+       by the step count is for "wrong screen", caught on sight and reachable
+       without reading to the foot of a dialog that fills a phone. The button
+       in the footer is for "answered, now change the answer before it", which
+       is a decision made down where the answering happens. */
+    backAct: at === 1 ? '' : 'pw-back',
+    backLabel: `Back to step ${at - 1}`,
     actsClass: 'pw-acts',
     actions: `
-      <button class="btn btn-ghost" data-act="${at === 1 ? 'pw-close' : 'pw-back'}">${at === 1 ? 'Cancel' : 'Back'}</button>
+      <button class="btn ${at === 1 ? 'btn-ghost' : 'btn-secondary'}" data-act="${
+  at === 1 ? 'pw-close' : 'pw-back'}">${at === 1 ? 'Cancel' : 'Back'}</button>
       <button class="btn btn-primary" data-act="${last ? 'pw-save' : 'pw-next'}"${pwCan() ? '' : ' disabled'}>${
   last ? 'Add to planner' : 'Continue'}</button>`
   });
@@ -9579,6 +9587,8 @@ function lightbox(o) {
   return `
   <div class="no-print lb-back" data-keep-scroll="lb:${esc(o.closeAct || o.title)}"${o.closeAct ? ` data-backdrop="${esc(o.closeAct)}"` : ''}>
     <div class="lb${o.wide ? ' lb-wide' : ''}${o.tall ? ' lb-tall' : ''}" role="dialog" aria-modal="true" aria-label="${esc(o.title)}">
+      ${o.backAct ? `<button class="lb-prev" data-act="${esc(o.backAct)}" aria-label="${
+  esc(o.backLabel || 'Go back')}"><span aria-hidden="true">‹</span>Back</button>` : ''}
       ${o.closeAct ? `<button class="lb-x" data-act="${esc(o.closeAct)}" aria-label="Close">✕</button>` : ''}
       ${o.flat
     /* A workbench, not a question. The medallion, the centred kicker and the
