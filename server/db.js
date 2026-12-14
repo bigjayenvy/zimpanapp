@@ -324,6 +324,19 @@ async function alterExisting() {
     }
   }
 
+  /* The loan columns, for a `plans` table created before there were loans.
+     CREATE TABLE IF NOT EXISTS does nothing to a table that already exists, so
+     a column added to schema.sql reaches a new install and nobody else. */
+  for (const [name, spec] of [
+    ['total', 'DECIMAL(15,2) NOT NULL DEFAULT 0 AFTER last_paid'],
+    ['paid_count', 'SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER total']
+  ]) {
+    const [held] = await pool.query(
+      'SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+      [CONFIG.database, 'plans', name]);
+    if (!held.length) await pool.query(`ALTER TABLE plans ADD COLUMN ${name} ${spec}`);
+  }
+
   const [budget] = await pool.query(
     'SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
     [CONFIG.database, 'money_entries', 'off_budget']);

@@ -1685,6 +1685,53 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .pl-amt input::placeholder { color: #b9b3c6; font-weight: 600; }
   .pl-amt:focus-within { border-color: var(--pad-dash); box-shadow: 0 0 0 2px var(--pad-tint); }
 
+  /* A plain count, in the same shell every other field on a card wears. The
+     spinner is hidden: the field is a figure somebody types once, and two
+     arrows that move it by one are furniture beside a number that might be 36. */
+  .pl-num {
+    width: 100%; min-height: 42px; border: 1px solid var(--pad-line); border-radius: 999px;
+    background: #fff; color: var(--color-text); font: inherit; font-size: 15px; font-weight: 700;
+    font-variant-numeric: tabular-nums; padding: 0 15px; box-shadow: none;
+    -moz-appearance: textfield;
+  }
+  .pl-num::-webkit-outer-spin-button, .pl-num::-webkit-inner-spin-button {
+    -webkit-appearance: none; margin: 0;
+  }
+  .pl-num::placeholder { color: #b9b3c6; font-weight: 600; }
+  .pl-num:focus { outline: 0; border-color: var(--pad-dash); box-shadow: 0 0 0 2px var(--pad-tint); }
+
+  /* ── how far through a loan is ──
+
+     The bar and the percentage on one line, the sentence under it. The bar is
+     read at a glance and the sentence carries every figure the shape cannot —
+     so the percentage sits beside the bar, where it labels it, rather than in
+     the sentence, where it would be the fifth number in a row. */
+  .pl-loan {
+    display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px;
+    margin-top: 2px; padding: 12px 14px; border-radius: 14px;
+    background: var(--pad-tint); border: 1px solid var(--pad-line);
+  }
+  .pl-loan-bar {
+    height: 10px; border-radius: 999px; overflow: hidden;
+    background: #fff; border: 1px solid var(--pad-line);
+  }
+  .pl-loan-bar > span {
+    display: block; height: 100%; border-radius: 999px; min-width: 2px;
+    background: linear-gradient(90deg, #2a8b7d, #0e7a5c);
+    transition: width .2s ease;
+  }
+  .pl-loan-bar[data-done] > span { background: #0e7a5c; }
+  .pl-loan-pct {
+    font-family: var(--font-heading); font-weight: 700; font-size: 15px;
+    color: var(--pad-ink); font-variant-numeric: tabular-nums; line-height: 1;
+  }
+  /* Across both columns, so the sentence uses the whole width rather than
+     wrapping in the one the bar left it. */
+  .pl-loan-say {
+    grid-column: 1 / -1; margin: 0;
+    font-size: 12.5px; line-height: 1.5; color: var(--pad-mid);
+  }
+
   /* The status and the bin share a line, and the bin keeps its own width so
      the field beside it is the same width on every card. */
   .pl-foot { display: flex; align-items: center; gap: 10px; }

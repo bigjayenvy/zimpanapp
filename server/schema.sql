@@ -267,6 +267,18 @@ CREATE TABLE IF NOT EXISTS plans (
   -- When money last actually moved for this line, so a repeating one can say
   -- so without the ledger having to be searched for it.
   last_paid  CHAR(10)     NULL,
+  -- A loan's two extra figures. The whole debt, and how many instalments have
+  -- been made against it; `amount` above is the monthly payment, which is what
+  -- gets written to the ledger when one is logged. Zero on every other kind,
+  -- which is what the defaults give the rows written before loans existed.
+  --
+  -- The count is stored rather than counted out of the ledger. A loan is
+  -- usually already part-paid when it is written down — nobody starts tracking
+  -- a mortgage on the day they take it out — so the opening figure is
+  -- something the person tells us, and it has to survive on a device that has
+  -- never seen those payments.
+  total      DECIMAL(15,2) NOT NULL DEFAULT 0,
+  paid_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   created_at BIGINT       NOT NULL,
   updated_at BIGINT       NOT NULL,
   server_at  BIGINT       NOT NULL DEFAULT 0,

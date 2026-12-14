@@ -1392,14 +1392,14 @@ function serialise(kind, r) {
   if (kind === 'entries') return { id: r.id, date: r.date, activity: r.activity, category: r.category, project: r.project || undefined, from: r.from, to: r.to, note: r.note || '', updatedAt: r.updatedAt || 0 };
   if (kind === 'money') return { id: r.id, date: r.date, activity: r.activity, purpose: r.purpose, in: Number(r.in) || 0, out: Number(r.out) || 0, note: r.note || '', updatedAt: r.updatedAt || 0 };
   if (kind === 'todos') return { id: r.id, text: r.text || '', status: r.status || 'pending', blocked: r.blocked || undefined, category: r.category || undefined, date: r.date || undefined, createdAt: r.createdAt || 0, updatedAt: r.updatedAt || 0 };
-  if (kind === 'plans') return { id: r.id, text: r.text || '', amount: money2(r.amount), purpose: r.purpose || undefined, dir: r.dir === 'in' ? 'in' : 'out', status: r.status || 'planned', kind: planKind(r), due: r.due || undefined, day: r.day || undefined, every: r.every || undefined, lastPaid: r.lastPaid || undefined, createdAt: r.createdAt || 0, updatedAt: r.updatedAt || 0 };
+  if (kind === 'plans') return { id: r.id, text: r.text || '', amount: money2(r.amount), purpose: r.purpose || undefined, dir: r.dir === 'in' ? 'in' : 'out', status: r.status || 'planned', kind: planKind(r), due: r.due || undefined, day: r.day || undefined, every: r.every || undefined, lastPaid: r.lastPaid || undefined, total: money2(r.total) || undefined, paid: Number(r.paid) || undefined, createdAt: r.createdAt || 0, updatedAt: r.updatedAt || 0 };
   return { name: r.name, color: r.color, position: r.position || 0, updatedAt: r.updatedAt || 0 };
 }
 function deserialise(kind, r) {
   if (kind === 'entries') return { id: r.id, date: r.date, activity: r.activity, category: r.category, project: r.project || undefined, from: r.from, to: r.to, note: r.note || '', updatedAt: r.updatedAt };
   if (kind === 'money') return { id: r.id, date: r.date, activity: r.activity, purpose: r.purpose, in: r.in, out: r.out, note: r.note || '', updatedAt: r.updatedAt };
   if (kind === 'todos') return { id: r.id, text: r.text || '', status: r.status || 'pending', blocked: r.blocked || undefined, category: r.category || undefined, date: r.date || undefined, createdAt: r.createdAt || 0, updatedAt: r.updatedAt };
-  if (kind === 'plans') return { id: r.id, text: r.text || '', amount: money2(r.amount), purpose: r.purpose || undefined, dir: r.dir === 'in' ? 'in' : 'out', status: r.status || 'planned', kind: planKind(r), due: r.due || undefined, day: r.day || undefined, every: r.every || undefined, lastPaid: r.lastPaid || undefined, createdAt: r.createdAt || 0, updatedAt: r.updatedAt };
+  if (kind === 'plans') return { id: r.id, text: r.text || '', amount: money2(r.amount), purpose: r.purpose || undefined, dir: r.dir === 'in' ? 'in' : 'out', status: r.status || 'planned', kind: planKind(r), due: r.due || undefined, day: r.day || undefined, every: r.every || undefined, lastPaid: r.lastPaid || undefined, total: money2(r.total) || undefined, paid: Number(r.paid) || undefined, createdAt: r.createdAt || 0, updatedAt: r.updatedAt };
   return { name: r.name, color: r.color, position: r.position, updatedAt: r.updatedAt };
 }
 
@@ -5669,6 +5669,19 @@ const PLAN_KINDS = [
     blurb: 'Charged every month on the same day. Logging one moves it on to next month.',
     add: 'Add a subscription',
     empty: 'Nothing here yet. Google One, Claude, Capcut — the charges that arrive whether or not you think about them.' },
+  /* A debt with an end on it. Monthly like a subscription and finite like a
+     due, which is why it is neither: a subscription that finished would stop
+     being a subscription, and a due that came back sixty-seven times would be
+     sixty-seven dues.
+
+     What makes it its own kind is the question it answers. The other three
+     say what is coming; this one says how far through you are, which needs
+     two figures nothing else on the pad carries — the whole debt, and how
+     many instalments have gone against it. */
+  { key: 'loan', name: 'Loans', one: 'loan',
+    blurb: 'A debt with an end on it. Says how far through you are and how far there is left to go.',
+    add: 'Add a loan',
+    empty: 'Nothing being paid down. A mortgage, a car, a renovation — anything with a monthly payment and a finish line.' },
   { key: 'due', name: 'Dues', one: 'due',
     blurb: 'One date, one payment. Said three days before, the day before, and on the day.',
     add: 'Add a due',
@@ -5686,7 +5699,7 @@ const planKind = (row) => (row && PLAN_KINDS.some((k) => k.key === row.kind) ? r
 
 // How a due repeats, when it does. A subscription is monthly by definition.
 const PLAN_REPEATS = [['', 'One-off'], ['month', 'Every month'], ['year', 'Every year']];
-const planEvery = (row) => (planKind(row) === 'sub' ? 'month'
+const planEvery = (row) => (planKind(row) === 'sub' || planKind(row) === 'loan' ? 'month'
   : (row && (row.every === 'month' || row.every === 'year') ? row.every : ''));
 
 /* When a line next lands, once this one has been paid. Rolled off the date it
@@ -5713,7 +5726,11 @@ function planRoll(row) {
    Nothing here is negative, and that is the whole of the rule about a date
    that has gone: it matches none of these, so it is not raised. See
    planAlerts, which used to say it every day until it was dealt with. */
-const PLAN_WARN = { sub: [1, 0], due: [3, 1, 0] };
+/* A loan is warned like a due rather than like a subscription. A standing
+   charge takes itself out of the account and only has to be known about; an
+   instalment is usually a transfer somebody makes, so it gets the three days
+   a due gets to move the money. */
+const PLAN_WARN = { sub: [1, 0], loan: [3, 1, 0], due: [3, 1, 0] };
 
 /* The date a line is told about, which is not always the date it holds.
 
@@ -5765,10 +5782,72 @@ function planAlerts() {
    counted, because the badge is the last place outside the planner that
    mentions it, and a bill nobody paid should not become invisible for having
    been ignored once. Only a due can be late: a subscription charges itself. */
-const planLate = (r) => planKind(r) === 'due' && planOwed(r) && !!r.due && r.due < todayIso;
+const planLate = (r) => (planKind(r) === 'due' || planKind(r) === 'loan')
+  && planOwed(r) && !!r.due && r.due < todayIso;
 
 // The ones not already waved away today. See state.planSeen.
 const planAlertsNew = () => planAlerts().filter((r) => state.planSeen[r.id] !== todayIso);
+
+/* ── how far through a loan is ──
+
+   Counted in minor units all the way, the same rule the rest of the money in
+   this app follows: these are figures somebody checks against a bank app, and
+   cents that drift are worse than no figure at all.
+
+   Progress is instalments made times the monthly payment, not months elapsed
+   since the loan started. Elapsed months would say a loan is half paid while
+   two payments were missed — the planner would be reading a calendar and
+   calling it a balance. What counts is what actually moved, which is what the
+   count records: every logged payment adds one, and the opening figure is
+   whatever was already paid before the loan was written down.
+
+   No interest, no amortisation. A schedule that split each payment into
+   interest and principal would need a rate, a compounding convention and a
+   day count, and would then disagree with the bank's own figure to the peso
+   over twenty years — which is worse than not offering it. This says what was
+   paid and what is left of what was agreed, which is the question that was
+   asked and one this app can answer honestly.
+
+   The last instalment is usually short. 200,000 at 3,000 a month is
+   sixty-six payments and a remainder of 2,000, so the count of payments LEFT
+   rounds up and the money left is the money left. */
+const loanTotal = (row) => mCents(row && row.total);
+const loanStep = (row) => mCents(row && row.amount);
+const loanPaidCount = (row) => Math.max(0, Math.min(65535, Math.round(Number(row && row.paid) || 0)));
+const loanPaid = (row) => Math.min(loanTotal(row), loanPaidCount(row) * loanStep(row));
+const loanLeft = (row) => Math.max(0, loanTotal(row) - loanPaid(row));
+const loanMonthsLeft = (row) => {
+  const step = loanStep(row);
+  return step > 0 ? Math.ceil(loanLeft(row) / step) : 0;
+};
+// How many instalments the whole debt comes to, for "14 of 67".
+const loanMonths = (row) => {
+  const step = loanStep(row);
+  return step > 0 ? Math.ceil(loanTotal(row) / step) : 0;
+};
+const loanPct = (row) => {
+  const all = loanTotal(row);
+  return all > 0 ? Math.max(0, Math.min(100, Math.round((loanPaid(row) / all) * 100))) : 0;
+};
+// Settled: every peso of it accounted for. Checked on the money rather than
+// on the count, so a loan whose last payment was short still finishes.
+const loanDone = (row) => loanTotal(row) > 0 && loanLeft(row) <= 0;
+
+/* The sentence under the bar. Said in money first, because that is the
+   question — how much is left — and in payments second, because that is how
+   long it will take. A loan missing one of its two figures says what it is
+   missing rather than printing a progress bar made of nothing. */
+function loanSay(row) {
+  const all = loanTotal(row), step = loanStep(row);
+  if (!all && !step) return 'Add the monthly payment and the total borrowed, and this will say how far through you are.';
+  if (!all) return 'Add the total borrowed and this will say how far through you are.';
+  if (!step) return 'Add the monthly payment and this will say how many are left.';
+  if (loanDone(row)) return `Paid off — all ${amount(money2(all / 100))} of it.`;
+  const left = loanMonthsLeft(row);
+  return `${amount(money2(loanPaid(row) / 100))} of ${amount(money2(all / 100))} paid`
+    + ` · ${loanPaidCount(row)} of ${loanMonths(row)} payments`
+    + ` · ${amount(money2(loanLeft(row) / 100))} and ${left} ${left === 1 ? 'payment' : 'payments'} to go`;
+}
 
 const PLAN_MAX = 500;
 const planStatus = (k) => PLAN_STATUSES.find((s) => s.key === k) || PLAN_STATUSES[1];
@@ -6091,21 +6170,41 @@ function planLine(row) {
   return `
   <div class="pl-card${dormant ? ' is-off' : ''}" style="--tone:${st.tone};--tint:${st.tint};">
     ${plHead(row.id, 'plan', row.text,
-    kind === 'sub' ? 'What are you subscribed to?' : dir === 'in' ? 'What is coming in?' : 'What is coming out?',
+    kind === 'sub' ? 'What are you subscribed to?'
+      : kind === 'loan' ? 'What is the loan for?'
+        : dir === 'in' ? 'What is coming in?' : 'What is coming out?',
     noun.charAt(0).toUpperCase() + noun.slice(1), near)}
 
-    ${kind === 'sub' ? '' : plField('Transaction', planWay(row), { wide: true })}
+    ${kind === 'sub' || kind === 'loan' ? '' : plField('Transaction', planWay(row), { wide: true })}
 
     <div class="pl-grid">
-      ${plField('Amount', `
+      ${plField(kind === 'loan' ? 'Monthly payment' : 'Amount', `
         <span class="pl-amt is-${dir}">
           <span aria-hidden="true">${esc(currency().symbol)}</span>
           <input type="text" inputmode="decimal" data-k="plan-amt-${esc(row.id)}" data-plan-amount="${esc(row.id)}"
             value="${row.amount ? esc(money2(row.amount)) : ''}" placeholder="0.00"
-            aria-label="Amount" autocomplete="off">
+            aria-label="${kind === 'loan' ? 'Monthly payment' : 'Amount'}" autocomplete="off">
         </span>`, { plain: true })}
-      ${plField(dir === 'in' ? 'Source' : 'Purpose', padPickField('plans', row), { plain: true })}
+      ${kind === 'loan'
+    ? plField('Total borrowed', `
+        <span class="pl-amt is-out">
+          <span aria-hidden="true">${esc(currency().symbol)}</span>
+          <input type="text" inputmode="decimal" data-k="plan-total-${esc(row.id)}" data-plan-total="${esc(row.id)}"
+            value="${row.total ? esc(money2(row.total)) : ''}" placeholder="0.00"
+            aria-label="Total borrowed" autocomplete="off">
+        </span>`, { plain: true })
+    : plField(dir === 'in' ? 'Source' : 'Purpose', padPickField('plans', row), { plain: true })}
     </div>
+    ${kind === 'loan' ? `
+    <div class="pl-grid">
+      ${plField('Payments made', `
+        <input class="pl-num" type="number" min="0" max="65535" step="1" inputmode="numeric"
+          data-k="plan-paid-${esc(row.id)}" data-change="plan-paid" data-id="${esc(row.id)}"
+          value="${loanPaidCount(row) || ''}" placeholder="0" aria-label="Payments made so far">`,
+    { plain: true })}
+      ${plField('Purpose', padPickField('plans', row), { plain: true })}
+    </div>
+    ${loanBar(row)}` : ''}
 
     ${planWhen(row, kind)}
 
@@ -6115,7 +6214,7 @@ function planLine(row) {
         <select class="pl-status" data-change="plan-sub" data-id="${esc(row.id)}" aria-label="Subscription">
           ${SUB_STATES.map((o) => `<option value="${o.key}"${o.key === st.key ? ' selected' : ''}>${esc(o.subLabel)}</option>`).join('')}
         </select>`, { plain: true })
-    : kind === 'due'
+    : kind === 'due' || kind === 'loan'
       ? plField('Status', `
         <select class="pl-status" data-change="plan-status" data-id="${esc(row.id)}" aria-label="Status">
           ${PLAN_STATUSES.filter((o) => !o.subOnly).map((o) => `<option value="${o.key}"${o.key === st.key ? ' selected' : ''}>${esc(planStatusLabel(o, dir))}</option>`).join('')}
@@ -6127,8 +6226,35 @@ function planLine(row) {
 
     ${row.lastPaid ? `<p class="pl-paid">Last ${dir === 'in' ? 'received' : 'paid'} ${esc(dayLabel(row.lastPaid))}</p>` : ''}
     <button class="pl-do" data-act="plan-log" data-id="${esc(row.id)}" data-plan-log="${esc(row.id)}"
-      ${planOwed(row) && cents > 0 ? '' : 'hidden'}>${nodeIcon('check', 15)}<span>Log as ${dir === 'in' ? 'received' : 'spent'} today</span></button>
+      ${planOwed(row) && cents > 0 ? '' : 'hidden'}>${nodeIcon('check', 15)}<span>${
+  kind === 'loan' ? 'Log this month&rsquo;s payment' : `Log as ${dir === 'in' ? 'received' : 'spent'} today`
+}</span></button>
   </div>`;
+}
+
+/* How far through, drawn.
+
+   A figure and a bar rather than one or the other. The bar is what gets read
+   at a glance — twenty years of a mortgage is a shape, not a number — and the
+   line under it carries the four facts the shape cannot: what has gone in,
+   what the whole thing was, how many payments that is, and what is left.
+
+   Nothing to draw until both figures are there. A bar at zero per cent over a
+   loan with no total on it is not information, it is furniture. */
+function loanBar(row) {
+  const pct = loanPct(row);
+  const ready = loanTotal(row) > 0 && loanStep(row) > 0;
+  const done = loanDone(row);
+  return `
+    <div class="pl-loan" data-loan-bar="${esc(row.id)}">
+      ${ready ? `
+      <div class="pl-loan-bar" role="img"
+        aria-label="${pct}% paid"${done ? ' data-done' : ''}>
+        <span style="width: ${pct}%;"></span>
+      </div>
+      <div class="pl-loan-pct">${pct}%</div>` : ''}
+      <p class="pl-loan-say">${esc(loanSay(row))}</p>
+    </div>`;
 }
 
 /* When a line happens, said in the terms its own list uses.
@@ -6153,8 +6279,32 @@ function planWhen(row, kind) {
     return `
     <div class="pl-moves">
       <button class="pl-move" data-act="plan-kind" data-id="${esc(row.id)}" data-kind="sub">Make it a subscription</button>
+      <button class="pl-move" data-act="plan-kind" data-id="${esc(row.id)}" data-kind="loan">Make it a loan</button>
       <button class="pl-move" data-act="plan-kind" data-id="${esc(row.id)}" data-kind="due">Make it a due</button>
     </div>`;
+  }
+
+  /* A loan is asked for both: the date of the next instalment, because that
+     is what the reminder and the calendar need, and the day of the month,
+     because that is what the date rolls to each time one is logged. A due is
+     not asked for the second — it happens once — and a subscription is not
+     asked for the first, because it is worked out from the day. */
+  if (kind === 'loan') {
+    const day = Number(row.day) || 0;
+    return `
+    <div class="pl-grid">
+      ${plField('Next payment', `
+        <input class="pl-date" type="date" data-k="pdue-${esc(row.id)}"
+          data-change="plan-due" data-id="${esc(row.id)}" value="${esc(row.due || '')}"
+          aria-label="Next payment">`, { plain: true })}
+      ${plField('Every month on', `
+        <select class="pl-sel" data-change="plan-day" data-id="${esc(row.id)}" aria-label="Day of the month">
+          <option value=""${day ? '' : ' selected'}>The same date</option>
+          ${Array.from({ length: 31 }, (v, i) => i + 1).map((n) => `
+          <option value="${n}"${n === day ? ' selected' : ''}>The ${ordinal(n)}</option>`).join('')}
+        </select>`, { plain: true })}
+    </div>
+    ${row.due || loanDone(row) ? '' : `<div class="pl-moves">${back}</div>`}`;
   }
 
   if (kind === 'sub') {
@@ -6195,6 +6345,17 @@ const ordinal = (n) => {
   const suffix = (tens >= 11 && tens <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
   return `${n}${suffix}`;
 };
+
+/* The bar and its sentence, redrawn in place.
+
+   Same reasoning as paintPlanSum, which is right beside it: these two figures
+   are typed into, and re-rendering the pad on every keystroke would rebuild
+   the field under the caret. Nothing is read from the DOM here — the row is
+   the truth and this just repaints what it says. */
+function paintLoanBar(row) {
+  const host = document.querySelector(`[data-loan-bar="${CSS.escape(row.id)}"]`);
+  if (host) host.outerHTML = loanBar(row);
+}
 
 /* ── the planners, as a month ──
 
@@ -6569,7 +6730,8 @@ function plDaySection(side) {
     ? [{ act: 'todo-add', data: ` data-when="${esc(date)}"`, label: 'Plan an activity' }]
     : [
       { act: 'plan-add', data: ` data-kind="due" data-when="${esc(date)}"`, label: 'Add a due on this day' },
-      { act: 'plan-add', data: ` data-kind="sub" data-day="${dParts(date)[2]}"`, label: `Add a subscription on the ${ordinal(dParts(date)[2])}` }
+      { act: 'plan-add', data: ` data-kind="sub" data-day="${dParts(date)[2]}"`, label: `Add a subscription on the ${ordinal(dParts(date)[2])}` },
+      { act: 'plan-add', data: ` data-kind="loan" data-when="${esc(date)}"`, label: 'Add a loan, next payment this day' }
     ];
   return `
   <section class="pl-sec">
@@ -6666,6 +6828,23 @@ function planLogAnswer(move) {
    planner that has stopped telling you anything. */
 function markPlanPaid(row) {
   row.lastPaid = todayIso;
+  /* An instalment is the one kind of payment that counts itself. The money
+     goes to the ledger like any other, and the count beside it is what the
+     progress bar is read from — so logging a payment is the only thing that
+     moves a loan forward, which is the point. */
+  if (planKind(row) === 'loan') {
+    row.paid = loanPaidCount(row) + 1;
+    if (loanDone(row)) {
+      /* Finished. The date goes with it: a settled loan with next month's
+         payment still on it would keep its dot on the calendar and go on
+         asking to be paid, which is the opposite of what finishing means. */
+      row.status = 'paid';
+      row.due = undefined;
+      delete state.planSeen[row.id];
+      touch('plans', row);
+      return;
+    }
+  }
   const next = planRoll(row);
   if (next) {
     row.due = next;
@@ -15471,13 +15650,20 @@ const ACTIONS = {
        due gets the date, a subscription gets the day of the month, and a note
        gets neither because a note is the list with no date in it. */
     const when = String((el && el.dataset.when) || '');
-    const dated = kind === 'due' && /^\d{4}-\d{2}-\d{2}$/.test(when) ? when : '';
+    const takesDate = kind === 'due' || kind === 'loan';
+    const dated = takesDate && /^\d{4}-\d{2}-\d{2}$/.test(when) ? when : '';
     const dayOf = kind === 'sub' ? Math.max(0, Math.min(31, parseInt(el && el.dataset.day, 10) || 0)) : 0;
     const row = touch('plans', {
       id: newPlanId(), text: '', amount: 0, dir: 'out', status: 'planned',
       kind, createdAt: Date.now(),
-      due: dated || (dayOf ? firstMonthly(dayOf) : undefined),
-      day: dated ? dParts(dated)[2] : (dayOf || undefined)
+      /* A loan made from the list rather than off a day still gets a date:
+         the next instalment is next month, which is the answer in almost
+         every case and one field fewer to fill in before the bar means
+         anything. A due made the same way gets nothing, because a due with a
+         guessed date is a reminder about a day nobody chose. */
+      due: dated || (dayOf ? firstMonthly(dayOf) : (kind === 'loan' ? nextMonthly(todayIso, dParts(todayIso)[2]) : undefined)),
+      day: dated ? dParts(dated)[2] : (dayOf || (kind === 'loan' ? dParts(todayIso)[2] : undefined)),
+      total: 0, paid: 0
     });
     state.plans = state.plans.concat([row]);
     state.planOpen = true;
@@ -16438,7 +16624,50 @@ const CHANGES = {
     if (!row) return;
     const day = Math.max(0, Math.min(31, parseInt(el.value, 10) || 0));
     if ((Number(row.day) || 0) === day) return;
-    if (day) { row.day = day; row.due = firstMonthly(day); } else { delete row.day; delete row.due; }
+    /* A loan holds its own next-payment date and this only says which day the
+       roll lands on afterwards, so neither branch touches the date: setting a
+       day must not move an instalment somebody has already dated, and
+       clearing it ("the same date") must not take the date away — it means
+       "keep rolling to whatever day this one is on", which is what planRoll
+       falls back to when there is no day. */
+    if (planKind(row) === 'loan') {
+      if (day) row.day = day; else delete row.day;
+    } else if (day) {
+      row.day = day; row.due = firstMonthly(day);
+    } else {
+      delete row.day; delete row.due;
+    }
+    delete state.planSeen[row.id];
+    touch('plans', row);
+    save(); queueSync(0); render();
+  },
+
+  /* How many instalments have already gone.
+
+     Editable rather than counted out of the ledger, because a loan is almost
+     never written down on the day it is taken out: somebody three years into
+     a mortgage types 36 here once, and every payment logged after that adds
+     to it. Clamped to the number the debt actually comes to — a count past
+     the end of the loan would read as more than paid off, and the bar would
+     have to be clipped somewhere, so it is clipped where it can be explained.
+
+     Re-rendered rather than repainted: this one can finish the loan, which
+     takes the pay button away and moves the line into another state. */
+  'plan-paid': (el) => {
+    const row = findRow('plans', el.dataset.id);
+    if (!row) return;
+    const cap = loanMonths(row) || 65535;
+    const made = Math.max(0, Math.min(cap, parseInt(el.value, 10) || 0));
+    if (loanPaidCount(row) === made) return;
+    row.paid = made;
+    /* And a loan whose last payment has just been accounted for is finished,
+       the same way logging the last one finishes it — the two routes to the
+       same fact must not leave the line in two different states. */
+    if (loanDone(row)) { row.status = 'paid'; row.due = undefined; } else if (row.status === 'paid') {
+      // Corrected downwards: it is owed again, and needs a date to be told about.
+      row.status = 'planned';
+      if (!row.due) row.due = nextMonthly(todayIso, Number(row.day) || dParts(todayIso)[2]);
+    }
     delete state.planSeen[row.id];
     touch('plans', row);
     save(); queueSync(0); render();
@@ -22353,6 +22582,24 @@ root.addEventListener('input', (ev) => {
     if (row) {
       row.amount = money2(String(el.value || '').replace(/[^0-9.]/g, ''));
       touch('plans', row);
+      // The monthly payment is half of a loan's arithmetic, so the bar under
+      // it is stale the moment this changes.
+      if (planKind(row) === 'loan') paintLoanBar(row);
+      paintPlanSum();
+      queueTodoSave();
+    }
+    return;
+  }
+  /* A loan's whole debt, on the same terms as the amount above it — read
+     leniently, stored as a number. Repainted rather than re-rendered for the
+     same reason, with one addition: the bar and the line under it are what
+     this figure is for, so they are redrawn too. */
+  if (el.dataset && el.dataset.planTotal) {
+    const row = findRow('plans', el.dataset.planTotal);
+    if (row) {
+      row.total = money2(String(el.value || '').replace(/[^0-9.]/g, ''));
+      touch('plans', row);
+      paintLoanBar(row);
       paintPlanSum();
       queueTodoSave();
     }

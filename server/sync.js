@@ -101,7 +101,7 @@ export const PLAN_DIRS = ['in', 'out'];
 /* The planner's three lists, kept in step with PLAN_KINDS in app.js. A
    subscription recurs every month, a due happens on a date, and a note has no
    schedule at all. */
-export const PLAN_KINDS = ['sub', 'due', 'note'];
+export const PLAN_KINDS = ['sub', 'loan', 'due', 'note'];
 // How a line repeats, when it does. Null is a one-off.
 export const PLAN_REPEATS = ['month', 'year'];
 
@@ -131,7 +131,7 @@ export async function changesSince(userId, since) {
     query(`SELECT id, body, status, blocked, category, plan_date, created_at, updated_at, deleted
              FROM todos WHERE user_id = ? AND server_at > ?`, [userId, since]),
     query(`SELECT id, body, amount, purpose, dir, status, kind, due_date, day_of, repeat_every,
-                  last_paid, created_at, updated_at, deleted
+                  last_paid, total, paid_count, created_at, updated_at, deleted
              FROM plans WHERE user_id = ? AND server_at > ?`, [userId, since]),
     one(`SELECT currency, weight_kg, sleep_min, steps_json, ai_cache_json, tracks_json,
                 timer_start, timer_cat, timer_activity, display_name, updated_at, server_at
@@ -188,6 +188,12 @@ export async function changesSince(userId, since) {
       day: r.day_of == null ? undefined : Number(r.day_of),
       every: r.repeat_every || undefined,
       lastPaid: r.last_paid || undefined,
+      /* A loan's two figures. Sent only when there is something to send, like
+         purpose above — every other kind carries the column's zero, and a
+         client that predates loans would otherwise be handed two fields it
+         has no idea what to do with on every row it owns. */
+      total: Number(r.total) > 0 ? Number(r.total) : undefined,
+      paid: Number(r.paid_count) > 0 ? Number(r.paid_count) : undefined,
       createdAt: Number(r.created_at),
       updatedAt: Number(r.updated_at), deleted: !!r.deleted
     })),
@@ -264,11 +270,11 @@ const UPSERT_TODO = `
 
 const UPSERT_PLAN = `
   INSERT INTO plans (user_id, id, body, amount, purpose, dir, status, kind, due_date, day_of,
-                     repeat_every, last_paid, created_at, updated_at, server_at, deleted)
-  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                     repeat_every, last_paid, total, paid_count, created_at, updated_at, server_at, deleted)
+  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   ON DUPLICATE KEY UPDATE
     ${['body', 'amount', 'purpose', 'dir', 'status', 'kind', 'due_date', 'day_of',
-    'repeat_every', 'last_paid', 'created_at', 'deleted'].map(guard).join(',\n    ')},
+    'repeat_every', 'last_paid', 'total', 'paid_count', 'created_at', 'deleted'].map(guard).join(',\n    ')},
     server_at = VALUES(server_at),
     updated_at = GREATEST(updated_at, VALUES(updated_at))`;
 
@@ -373,7 +379,7 @@ export async function applyChanges(userId, changes) {
     const when = stamp(t.updatedAt, `${at}.updatedAt`);
     if (t.deleted) {
       return [userId, id, '', 0, null, 'out', 'planned', 'due', null, null, null, null,
-        0, when, stampedAt, 1];
+        0, 0, 0, when, stampedAt, 1];
     }
     const status = str(t.status ?? 'planned', `${at}.status`, 16);
     if (!PLAN_STATUSES.includes(status)) fail(`${at}.status must be one of ${PLAN_STATUSES.join(', ')}`);
@@ -400,6 +406,12 @@ export async function applyChanges(userId, changes) {
       purpose, dir, status, kind,
       maybeDate(t.due, `${at}.due`), day, every,
       maybeDate(t.lastPaid, `${at}.lastPaid`),
+      /* Through the same `cash` check the amount goes through, so a loan
+         cannot carry a total the ledger would have refused. The count is
+         bounded by the column: a SMALLINT UNSIGNED stops at 65535, and a
+         number past that is a mistyped figure rather than a mortgage. */
+      cash(t.total ?? 0, `${at}.total`, 1e12),
+      t.paid == null || t.paid === '' ? 0 : int(t.paid, `${at}.paid`, 0, 65535),
       stamp(t.createdAt, `${at}.createdAt`),
       when, stampedAt, 0];
   });
