@@ -3952,6 +3952,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
      each paint their own half. */
   .donate-sheet {
     position: relative; width: 430px; max-width: 100%;
+    /* auto on top of the flex centring: a card taller than a short screen
+       scrolls from its own top instead of having it cut off above the fold. */
+    margin: auto;
     border-radius: 20px; overflow: hidden; text-align: center;
     box-shadow: var(--shadow-lg); background: #fbf3e4;
   }
@@ -4000,6 +4003,9 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     box-shadow: 0 2px 8px color-mix(in srgb, #a06e0a 38%, transparent);
   }
   .donate-cta:hover { background: linear-gradient(180deg, #f6cf68, #c98d16); }
+  /* The phone's is a real link to PayPal rather than a button, so it needs
+     saying that it is not underlined like one. */
+  a.donate-cta { text-decoration: none; }
   .donate-cta svg { width: 19px; height: 19px; display: block; fill: currentColor; }
   .donate-later {
     margin-top: 12px; border: 0; background: transparent; cursor: pointer;
@@ -4007,6 +4013,27 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
     color: var(--color-neutral-600); text-decoration: underline;
   }
   .donate-later:hover { color: var(--color-text); }
+
+  /* The thank-you, in the same frame with the hero taken off it: there is
+     nothing left to illustrate once the money has gone. */
+  .donate-sheet.is-thanks { background: #fff; }
+  .donate-sheet.is-thanks .donate-body {
+    margin-top: 0; border-radius: 20px; background: #fff; padding: 32px 26px 30px;
+  }
+  .donate-seal {
+    display: grid; place-items: center; width: 66px; height: 66px; margin: 0 auto 18px;
+    border-radius: 50%; color: #fff;
+    background: linear-gradient(115deg, #8b5cf6, #4f46e5);
+    box-shadow: 0 12px 28px color-mix(in srgb, #4f46e5 34%, transparent);
+  }
+  .donate-ta {
+    margin: 0 0 8px; font-family: var(--font-heading); font-weight: 700;
+    font-size: 23px; line-height: 1.15; color: var(--color-text);
+  }
+  .donate-sheet.is-thanks .donate-copy {
+    max-width: 30ch; margin: 0 auto 20px; color: var(--color-neutral-700);
+  }
+  .btn.donate-done { width: 100%; min-height: 50px; font-size: 15.5px; }
 
   @media (max-width: 560px) {
     .donate-hero { height: 148px; }

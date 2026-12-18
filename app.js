@@ -10612,7 +10612,7 @@ const DONATE_HERO = `
 function donateSheet() {
   if (!state.donateOpen) return '';
   return `
-  <div class="no-print donate-backdrop" data-donate-backdrop>
+  <div class="no-print donate-backdrop" data-backdrop="donate-close">
     <div class="donate-sheet" role="dialog" aria-modal="true" aria-labelledby="donate-title">
       <button class="donate-x" data-act="donate-close" aria-label="Close">×</button>
       ${DONATE_HERO}
@@ -21736,39 +21736,54 @@ const mSheet = (inner, pad, closeAct) => `
    The button is a real link to PayPal, which reports nothing back. Tapping it
    records interest — donate_clicks — and nothing more; the money itself is
    reconciled by hand into `donations`, and the two must not be confused. */
+/* The same card the desk gets, middle of the screen, rather than a sheet up
+   off the bottom edge.
+
+   It used to be the phone's bottom sheet, which is the frame this app uses for
+   "here is a thing to do next" — pick a day, choose a method, sign out. Asking
+   for money is not the next thing to do, it is an interruption, and the frame
+   was telling the opposite story while the words inside it apologised for
+   interrupting. Centred, it reads as what it is: one card, once, with a way
+   past it.
+
+   And it is the desktop's own markup now rather than a second copy of it in
+   inline styles. Two renderings of one card is two places to change a word
+   in, which is how the phone came to say something slightly different. */
 function mDonateSheet() {
-  const s = state.m;
-  if (s.donateThanks) {
-    return mSheet(`
-  <div style="text-align:center;">
-    <div style="width:66px;height:66px;margin:0 auto;border-radius:50%;background:${M_GRAD_FLAT};display:grid;place-items:center;color:#fff;box-shadow:0 12px 28px rgba(79,70,229,.34);">${nodeIcon('heart', 28)}</div>
-    <div style="font-family:var(--font-heading);font-weight:700;font-size:23px;color:#16131f;margin-top:18px;">Thank you</div>
-    <p style="margin:8px auto 20px;font-size:14px;line-height:1.5;color:#575168;max-width:30ch;">You will get a receipt by email. Nothing about your app changes — that is the point.</p>
-    <button class="btn btn-primary" data-act="m-donate-close" style="width:100%;min-height:50px;font-size:15.5px;">Back to Zimpan</button>
-  </div>`, '30px 22px 34px');
-  }
-  return mSheet(`
-  <div style="margin:-24px -20px 0;position:relative;">
-    <button data-act="m-donate-close" aria-label="Close"
-      style="position:absolute;top:12px;right:14px;z-index:2;width:30px;height:30px;border:0;border-radius:50%;cursor:pointer;
-             background:rgba(36,31,48,.42);color:#fff;font-size:19px;line-height:1;display:grid;place-items:center;">✕</button>
-    <div style="height:150px;border-radius:24px 24px 0 0;overflow:hidden;">${DONATE_HERO}</div>
-    <div style="margin-top:-14px;border-radius:22px 22px 0 0;background:#fbf3e4;padding:20px 20px 4px;text-align:center;">
-      <span style="display:inline-block;margin-bottom:12px;padding:5px 13px;border:1px solid rgba(184,137,46,.34);border-radius:999px;
-                   font-size:10px;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:#9a6f22;background:rgba(242,215,154,.26);">A note from the maker</span>
-      <div style="font-family:var(--font-heading);font-weight:700;line-height:1.04;">
-        <div style="font-size:clamp(24px,7.4vw,30px);color:#14a05c;white-space:nowrap;">HELP US IMPROVE</div>
-        <div style="font-size:clamp(24px,7.4vw,30px);color:#1d6f8f;white-space:nowrap;">DONATE A DOLLAR</div>
+  if (state.m.donateThanks) {
+    return `
+  <div class="no-print donate-backdrop" data-backdrop="m-donate-close">
+    <div class="donate-sheet is-thanks" role="dialog" aria-modal="true" aria-label="Thank you">
+      <div class="donate-body">
+        <span class="donate-seal">${nodeIcon('heart', 28)}</span>
+        <h2 class="donate-ta">Thank you</h2>
+        <p class="donate-copy">You will get a receipt by email. Nothing about your app changes — that is the point.</p>
+        <button class="btn btn-primary donate-done" data-act="m-donate-close">Back to Zimpan</button>
       </div>
-      <p style="margin:12px 0 18px;font-size:13.5px;line-height:1.6;color:#6b5f4a;">Zimpan is free, carries no ads, and never sells what you log. A dollar covers the server it runs on and the next feature you have been asking for.</p>
-      <a class="btn" href="${DONATE_URL}" data-donate data-m-donate target="_blank" rel="noopener noreferrer"
-        style="display:inline-flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:52px;border-radius:999px;
-               background:linear-gradient(180deg,#f2c552,#d99a1f);color:#3d2c05;font-family:var(--font-body);font-size:16px;font-weight:700;
-               box-shadow:0 4px 14px rgba(160,110,10,.34);border:0;">${nodeIcon('heart', 18)}<span>Donate Now</span></a>
-      <button data-act="m-donate-close"
-        style="width:100%;min-height:42px;border:0;background:transparent;cursor:pointer;font-family:var(--font-body);font-size:12.5px;font-weight:600;color:#9a6f22;text-decoration:underline;margin-top:10px;">Maybe later</button>
     </div>
-  </div>`, '24px 20px 0');
+  </div>`;
+  }
+  return `
+  <div class="no-print donate-backdrop" data-backdrop="m-donate-close">
+    <div class="donate-sheet" role="dialog" aria-modal="true" aria-labelledby="m-donate-title">
+      <button class="donate-x" data-act="m-donate-close" aria-label="Close">×</button>
+      ${DONATE_HERO}
+      <div class="donate-body">
+        <span class="donate-chip">A note from the maker</span>
+        <h2 id="m-donate-title" class="donate-title">
+          <span class="donate-l1">HELP US IMPROVE</span>
+          <span class="donate-l2">DONATE A DOLLAR</span>
+        </h2>
+        <p class="donate-copy">
+          ZIMPAN is free, carries no ads, and never sells what you log. A dollar covers
+          the server it runs on and the time that goes into the next feature.
+        </p>
+        <a class="donate-cta" href="${DONATE_URL}" data-donate data-m-donate
+          target="_blank" rel="noopener noreferrer">${NAV_ICONS.donate}<span>Donate Now</span></a>
+        <button class="donate-later" data-act="m-donate-close">Maybe later</button>
+      </div>
+    </div>
+  </div>`;
 }
 
 /* The avatar's sheet. Not in the design, and it is here for two things the
@@ -23371,6 +23386,9 @@ document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && String(state.searchQuery || '').trim()) { ACTIONS['search-clear'](); return; }
   if (ev.key === 'Escape' && state.notePrompt) { closeFollowUp(false); return; }
   if (ev.key === 'Escape' && state.donateOpen) { state.donateOpen = false; render(); return; }
+  if (ev.key === 'Escape' && state.m && state.m.donateOpen) {
+    state.m.donateOpen = false; state.m.donateThanks = false; render(); return;
+  }
   if (ev.key === 'Escape' && state.todoWhy) { state.todoWhy = null; render(); return; }
   if (ev.key === 'Escape' && state.todoOpen) { ACTIONS['todo-close'](); return; }
   if (ev.key === 'Escape' && state.menuOpen) { state.menuOpen = false; render(); return; }
