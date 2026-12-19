@@ -1113,6 +1113,11 @@ const state = {
   // {kind, name} while the delete confirmation is up.
   pickDelete: null,
   rowDelete: null,
+  /* Which row is being moved to another day, and the day it is being moved to:
+     { kind, id, date }. A draft rather than a live edit, because the row
+     leaves the day on screen the moment its date changes, and a half-typed
+     year is not a day anybody meant. */
+  rowMove: null,
   // Session state: what the workout picker is showing and what has been ticked.
   exPick: { type: '', part: '', picked: {}, adding: false },
   exDraft: '', exFind: '',
@@ -4858,6 +4863,71 @@ function rowDeleteDialog() {
       <button class="btn btn-secondary" data-act="row-del-cancel">Keep it</button>
       <button class="btn" data-act="row-del-confirm"
         style="background:#8a2f4a;color:#fff;border-color:#8a2f4a;">Delete</button>`
+  });
+}
+
+/* ── moving a row to another day ──
+
+   Logged on the wrong day is the commonest thing to get wrong about an entry
+   and, until now, the one thing a card could not fix: the name, the category,
+   the two times and the note were all editable in place, and the date was
+   only settable at the moment of writing. The way round it was to delete the
+   row and type it again on the right day.
+
+   It is a dialog rather than a field on the card for two reasons. The card is
+   half a column wide and already carries four controls. And the day log shows
+   one day, so changing the date takes the row off the screen — which wants
+   saying before it happens, and wants the view to follow it afterwards. A
+   date input dropped into the card would do both silently. */
+function rowMoveDialog() {
+  const t = state.rowMove;
+  if (!t) return '';
+  const money = t.kind === 'money';
+  const row = findRow(money ? 'money' : 'entries', t.id);
+  if (!row) return '';
+  const what = voiceText(row.activity, 80) || (money ? 'this entry' : 'this activity');
+  const to = t.date || row.date;
+  const same = to === row.date;
+  const said = money
+    ? `${row.in ? '+' : '−'}${amount(money2(row.in || row.out))}`
+    : `${mDur(span(row))} · ${clock12(row.from)} – ${clock12(row.to)}`;
+  /* Yesterday and the day before, because a day logged late is nearly always
+     a day or two late. Today is offered as well for the opposite mistake. */
+  const back = (n) => {
+    const d = new Date(todayIso + 'T00:00:00');
+    d.setDate(d.getDate() - n);
+    return iso(d);
+  };
+  const weekday = (d) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'long' });
+  const quick = [['Today', todayIso], ['Yesterday', back(1)], [weekday(back(2)), back(2)]]
+    .filter(([, d]) => d !== row.date);
+  return lightbox({
+    icon: 'calendar',
+    tone: 'var(--color-accent)',
+    kicker: 'Logged on the wrong day?',
+    title: `Move “${esc(what)}”`,
+    sub: `${said} · currently on ${esc(dayLabel(row.date))}`,
+    closeAct: 'row-move-close',
+    body: `
+      <div class="rmv">
+        ${quick.length ? `
+        <div class="rmv-quick">
+          ${quick.map(([label, d]) => `
+          <button type="button" class="rmv-chip${d === to ? ' is-on' : ''}"
+            data-act="row-move-quick" data-date="${esc(d)}">${esc(label)}</button>`).join('')}
+        </div>` : ''}
+        <div class="field">
+          <label for="rmv-date">Move it to</label>
+          <input class="input date-in" id="rmv-date" type="date" data-change="row-move-day"
+            value="${esc(to)}" max="${esc(todayIso)}">
+        </div>
+        <p class="rmv-say">${same
+    ? 'That is the day it is already on. Pick another one.'
+    : `It leaves ${esc(dayLabel(row.date))} and lands on <b>${esc(dayLabel(to))}</b>. The log follows it there, so you can see where it went.`}</p>
+      </div>`,
+    actions: `
+      <button class="btn btn-secondary" data-act="row-move-close">Cancel</button>
+      <button class="btn btn-primary" data-act="row-move-go"${same ? ' disabled' : ''}>Move it</button>`
   });
 }
 
@@ -12321,7 +12391,11 @@ function timeTableCard(v) {
                   <div class="entry-foot">
                     <span class="entry-dur">${esc(dur(spent))}</span>
                     ${energy ? `<span class="entry-kcal" data-kind="${energy.kind}" title="A rough estimate from what you logged${energy.kind === 'burn' ? ' and your weight' : ''}">${esc(energy.label)}</span>` : ''}
-                    <button class="cell-del" data-act="entry-remove" data-id="${esc(e.id)}" title="Delete entry" aria-label="Delete entry">×</button>
+                    <span class="entry-acts">
+                      <button class="cell-day" data-act="row-move" data-kind="entries" data-id="${esc(e.id)}"
+                        title="Move this to another day" aria-label="Move this to another day">${nodeIcon('calendar', 14)}</button>
+                      <button class="cell-del" data-act="entry-remove" data-id="${esc(e.id)}" title="Delete entry" aria-label="Delete entry">×</button>
+                    </span>
                   </div>
                 </div>`;
   };
@@ -12491,7 +12565,7 @@ function moneyDesktop(v) {
                 <td data-col="purpose"><select data-change="money-purpose" data-id="${esc(e.id)}" style="${rowChipStyle(purposeColor(e.purpose))}">${options(pickPurposes().map((p) => p.name), e.purpose, newOption('New purpose'))}</select></td>
                 <td data-col="in" data-label="Received" style="text-align: right;"><input class="cell-num is-in" type="number" min="0" step="0.01" placeholder="0" data-change="money-in" data-id="${esc(e.id)}" value="${e.in || ''}"></td>
                 <td data-col="out" data-label="Spent" style="text-align: right;"><input class="cell-num is-out" type="number" min="0" step="0.01" placeholder="0" data-change="money-out" data-id="${esc(e.id)}" value="${e.out || ''}"></td>
-                <td data-col="remove" style="text-align: right;"><button class="cell-del" data-act="money-remove" data-id="${esc(e.id)}" title="Delete entry">×</button></td>
+                <td data-col="remove" style="text-align: right;"><button class="cell-day" data-act="row-move" data-kind="money" data-id="${esc(e.id)}" title="Move this to another day" aria-label="Move this to another day">${nodeIcon('calendar', 14)}</button><button class="cell-del" data-act="money-remove" data-id="${esc(e.id)}" title="Delete entry">×</button></td>
               </tr>`).join('');
 
   /* `made` is the direction whose entries this figure is the sum of, where
@@ -13747,6 +13821,7 @@ function render() {
   ${state.reportOpen ? reportSheet() : ''}
   ${pickDeleteDialog()}
   ${rowDeleteDialog()}
+  ${rowMoveDialog()}
   ${notePromptDialog()}
   ${rowNewDialog()}
   ${mealNoteDialog()}
@@ -16692,6 +16767,38 @@ const ACTIONS = {
      put it back. Nothing here can undo that, so all three ways in ask first. */
   'entry-remove': (el) => { state.rowDelete = { kind: 'entries', id: el.dataset.id }; render(); },
   'money-remove': (el) => { state.rowDelete = { kind: 'money', id: el.dataset.id }; render(); },
+
+  /* The draft opens on the day the row is already on, so the date field has
+     something to step from and the Move button starts out shut. */
+  'row-move': (el) => {
+    const kind = el.dataset.kind === 'money' ? 'money' : 'entries';
+    const row = findRow(kind, el.dataset.id);
+    if (!row) return;
+    state.rowMove = { kind, id: row.id, date: row.date };
+    render();
+  },
+  'row-move-close': () => { state.rowMove = null; render(); },
+  'row-move-quick': (el) => {
+    if (!state.rowMove) return;
+    state.rowMove = Object.assign({}, state.rowMove, { date: String(el.dataset.date || '') });
+    render();
+  },
+  'row-move-go': () => {
+    const t = state.rowMove;
+    state.rowMove = null;
+    if (!t) { render(); return; }
+    const row = findRow(t.kind, t.id);
+    const to = String(t.date || '');
+    if (!row || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to === row.date) { render(); return; }
+    row.date = to;
+    touch(t.kind, row);
+    /* The log follows the row. It has just left the day on screen, and a
+       toast naming a day you are not looking at is how an edit reads as a
+       deletion. */
+    state.selectedDate = to;
+    save(); queueSync(0); render();
+    flash(`Moved to ${dayLabel(to)}`);
+  },
   'row-del-cancel': () => { state.rowDelete = null; render(); },
   'row-del-confirm': () => {
     const t = state.rowDelete;
@@ -17452,6 +17559,12 @@ const CHANGES = {
       }
     }
     save(); queueSync(0); render();
+  },
+
+  'row-move-day': (el) => {
+    if (!state.rowMove) return;
+    state.rowMove = Object.assign({}, state.rowMove, { date: String(el.value || '') });
+    render();
   },
 
   'entry-activity': (el) => updateEntry(el.dataset.id, { activity: el.value }),
@@ -21528,16 +21641,22 @@ function mDetail() {
     <div style="font-family:var(--font-heading);font-weight:700;font-size:40px;line-height:1.1;margin-top:6px;color:${money ? moneyInk(dir) : '#16131f'};">${esc(money ? (dir === 'in' ? '+' : '−') + mMoney(amt) : mDur(span(row)))}</div>
     <div style="height:1px;background:rgba(22,19,31,.12);margin:18px 0;"></div>
     <div style="display:flex;flex-direction:column;gap:13px;">
-      ${rows.map((r) => (r[0] === 'Note'
-    ? `<button data-act="note-edit" data-kind="${money ? 'money' : 'entries'}" data-id="${esc(row.id)}"
+      ${rows.map((r) => {
+    /* Two of these rows are editable, and they say so the same way: the value
+       in the accent colour, underlined, the whole row a tap target. The day a
+       thing was logged on is as mistakeable as a missing note. */
+    const act = r[0] === 'Note' ? 'note-edit' : r[0] === 'Date' ? 'row-move' : '';
+    return act
+      ? `<button data-act="${act}" data-kind="${money ? 'money' : 'entries'}" data-id="${esc(row.id)}"
           style="display:flex;justify-content:space-between;gap:16px;font-size:14px;width:100%;padding:0;border:0;background:transparent;cursor:pointer;font-family:var(--font-body);text-align:left;">
           <span style="color:#756f88;">${esc(r[0])}</span>
           <span style="font-weight:600;color:#7450e4;text-align:right;text-decoration:underline;text-underline-offset:3px;">${esc(r[1] === '—' ? 'Add' : r[1])}</span>
         </button>`
-    : `<div style="display:flex;justify-content:space-between;gap:16px;font-size:14px;">
+      : `<div style="display:flex;justify-content:space-between;gap:16px;font-size:14px;">
           <span style="color:#756f88;">${esc(r[0])}</span>
           <span style="font-weight:600;color:#16131f;text-align:right;">${esc(r[1])}</span>
-        </div>`)).join('')}
+        </div>`;
+  }).join('')}
     </div>
   </div>
   <div style="display:flex;gap:10px;margin-top:16px;">
@@ -21887,6 +22006,7 @@ function mobileApp() {
   ${state.reportOpen ? reportSheet() : ''}
   ${pickDeleteDialog()}
   ${rowDeleteDialog()}
+  ${rowMoveDialog()}
 </div>`;
 }
 

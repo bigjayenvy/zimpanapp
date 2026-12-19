@@ -4494,6 +4494,37 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
   .cell-num.is-out { color: #8a2f4a; }
   .cell-spent { font-variant-numeric: tabular-nums; color: var(--color-neutral-700); }
   .cell-del { border: 0; background: transparent; cursor: pointer; color: var(--color-neutral-500); font-size: 15px; padding: 2px 4px; }
+  /* Moving a row to another day, beside deleting it. Same weight as the
+     cross: both are things done to a whole row rather than to a field in it,
+     and neither should outshout the row's own words. */
+  .cell-day {
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 0; background: transparent; cursor: pointer; border-radius: 7px;
+    color: var(--color-neutral-500); padding: 3px 5px;
+  }
+  .cell-day:hover { color: var(--color-accent-700); background: color-mix(in srgb, var(--color-accent) 11%, transparent); }
+  .cell-day:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+  .cell-day svg { display: block; }
+  /* The two row controls travel together at the right edge, so the calendar
+     does not end up stranded in the middle of an otherwise empty foot. */
+  .entry-acts { display: flex; align-items: center; gap: 4px; flex: none; }
+
+  /* The move dialog. */
+  .rmv { display: flex; flex-direction: column; gap: 14px; text-align: left; }
+  .rmv-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+  .rmv-chip {
+    border: 1px solid var(--color-divider); background: #fff; cursor: pointer;
+    border-radius: 999px; padding: 8px 15px; min-height: 38px;
+    font: inherit; font-size: 13px; font-weight: 600; color: var(--color-text);
+  }
+  .rmv-chip:hover { border-color: var(--color-accent); background: color-mix(in srgb, var(--color-accent) 8%, transparent); }
+  .rmv-chip.is-on {
+    border-color: var(--color-accent); color: var(--color-accent-700);
+    background: color-mix(in srgb, var(--color-accent) 13%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 17%, transparent);
+  }
+  .rmv-say { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--color-neutral-600); }
+  .rmv-say b { color: var(--color-text); }
   .rows-scroll { overflow-x: auto; }
 
   /* — timer — */
